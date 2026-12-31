@@ -12,6 +12,8 @@ press Download. Converting happens entirely on your computer.
 
 It needs Windows 10 or 11 and doesn't ask for an administrator password.
 
+When there's a new version, an **Update** button appears in the app. One click installs it.
+
 ## Use it
 
 - Drop files or folders on the window or the desktop icon, or use the buttons.

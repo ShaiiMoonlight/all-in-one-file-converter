@@ -6,7 +6,7 @@ import * as past from "./history.js";
 import * as options from "./settings.js";
 
 const pages = { convert, download, history: past, settings: options };
-let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0;
+let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0;
 
 export function go(name) {
   if (name === now) return;
@@ -20,12 +20,21 @@ export function go(name) {
 }
 
 async function refresh() {
-  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}`);
+  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}`);
   filesVersion = news.filesVersion ?? filesVersion;
   jobsVersion = news.jobsVersion ?? jobsVersion;
   linksVersion = news.linksVersion ?? linksVersion;
+  appVersion = news.appVersion ?? appVersion;
+  if (news.app) newVersion(news.app);
   if (convert.update(news)) go("convert");   // files came from Explorer, a drop, or a finished download
   if (news.links) download.update(news.links);
+}
+
+function newVersion({ state, version, share }) {
+  $("app-update").hidden = !state;
+  $("app-update").disabled = state !== "available";
+  $("app-update-text").textContent = { available: `Update to ${version}`, downloading: `Updating, ${Math.floor(share * 100)}%`,
+    installing: "Restarting…" }[state] || "";
 }
 
 async function follow() {
@@ -39,6 +48,7 @@ async function follow() {
 }
 
 for (const b of document.querySelectorAll("[data-go]")) b.onclick = () => go(b.dataset.go);
+$("app-update").onclick = () => { complain(null); act("app-install"); };
 $("problem-close").onclick = () => complain(null);
 
 // A link pasted anywhere outside a text box goes straight to Download.

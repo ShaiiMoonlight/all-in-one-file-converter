@@ -20,6 +20,7 @@ from .downloads import Downloads
 from .jobs import Store
 from .launch import HOME, OnlyOne
 from .prefs import History, Settings
+from .update import Updates
 
 NAME = "File Converter"
 WEBVIEW = r"{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -62,11 +63,14 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     history = History(HOME, settings)
     store = Store(HOME / "work", settings=settings, history=history)
     downloads = Downloads(HOME, settings, history)
+    updates = Updates(HOME)
+    if settings["updates"] and updates.due():
+        threading.Thread(target=updates.quietly, daemon=True).start()
     key = secrets.token_urlsafe(24)
     window, minimised = None, threading.Event()
 
     if not WINDOWS:  # for working on the program: use it from a browser
-        server, port = serve(create_app(store, downloads, key))
+        server, port = serve(create_app(store, downloads, key, updates=updates))
         one.announce(port, key)
         store.add(paths)
         print(f"http://127.0.0.1:{port}/#{key}", flush=True)
@@ -109,7 +113,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
             return ask("Files are still being converted or downloaded. Close anyway?", 0x4 | 0x30 | 0x100 | 0x40000) == 6
         return True
 
-    server, port = serve(create_app(store, downloads, key, pick, forward))
+    server, port = serve(create_app(store, downloads, key, pick, forward, updates, lambda: window.destroy()))
     window = webview.create_window(NAME, f"http://127.0.0.1:{port}/#{key}", width=1180, height=820,
                                    min_size=(420, 480), background_color="#2438c9")
     window.events.loaded += loaded

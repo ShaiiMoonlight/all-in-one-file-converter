@@ -20,6 +20,7 @@ from .core import QUIET, WINDOWS, ConversionError, have
 from .downloads import Downloads
 from .jobs import Store
 from .prefs import VERSION
+from .update import Updates
 
 log = logging.getLogger("converter")
 STATIC = Path(__file__).parent / "static"
@@ -55,8 +56,10 @@ def show(path: Path, select: bool) -> None:
         subprocess.Popen(["xdg-open", str(path if path.is_dir() else path.parent)], **QUIET)
 
 
-def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=None):
-    """`pick(folder)` shows a file dialog; `on_open()` brings the window forward."""
+def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=None, updates: Updates | None = None,
+               close=lambda: None):
+    """`pick(folder)` shows a file dialog; `on_open()` brings the window forward;
+    `close()` ends the program so that an update can replace it."""
     settings, history = downloads.settings, downloads.history
 
     async def state(request: Request):
@@ -69,6 +72,8 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         with downloads.lock:
             if q.get("links") != str(downloads.version):
                 out |= {"linksVersion": downloads.version, "links": [k.view() for k in downloads.links.values()]}
+        if updates and q.get("app") != str(updates.changes):
+            out |= {"appVersion": updates.changes, "app": updates.view()}
         return JSONResponse(out)
 
     async def read(request: Request):
@@ -122,6 +127,26 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
             raise ConversionError("Couldn’t check for a newer version. Check your internet connection.") from e
         return {"changed": changed, "downloader": downloads.sites.current()}
 
+    def app_check(body):
+        try:
+            return {"found": updates.check()}
+        except Exception as e:
+            log.warning("could not look for a new version", exc_info=True)
+            raise ConversionError("Couldn’t look for a new version. Check your internet connection.") from e
+
+    def app_install(body):
+        def idle():
+            if store.busy() or downloads.busy():
+                raise ConversionError("Files are still being converted or downloaded. Update when they’re done.")
+        idle()
+        setup = updates.fetch()
+        try:
+            idle()   # something may have been started meanwhile
+        except ConversionError:
+            updates.wait()
+            raise
+        updates.install(setup, close)
+
     def show_(body):
         done = [j for j in store.jobs.values() if j.saved]
         if "history" in body:
@@ -140,6 +165,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
 
     actions = {
         "open": open_, "pick": pick_, "show": show_, "folder": folder_, "update": update_,
+        "app-check": app_check, "app-install": app_install,
         "settings": lambda b: settings.change(b),
         "forget": lambda b: history.clear(),
         "look": lambda b: {"added": downloads.add(b["text"])},

@@ -11,7 +11,7 @@ from pathlib import Path
 from .formats import FORMATS
 
 log = logging.getLogger("converter")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 VIDEO = ("mp4", "mkv", "webm", "mov")
 SOUND = ("original", "mp3", "m4a", "wav", "flac")
 QUALITY = (0, 2160, 1440, 1080, 720, 480, 360)   # 0 is the best there is
@@ -70,6 +70,7 @@ SETTINGS = {
     "quality": (0, QUALITY.__contains__),
     "firefox": (False, lambda v: isinstance(v, bool)),
     "history": (True, lambda v: isinstance(v, bool)),
+    "updates": (True, lambda v: isinstance(v, bool)),
 }
 
 

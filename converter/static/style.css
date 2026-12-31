@@ -86,6 +86,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .rail button:hover { background: var(--frame-press); }
 .rail button[aria-current] { background: #fff; color: var(--blue); }
 .rail .last { margin-top: auto; }
+.rail .last[hidden] + button { margin-top: auto; }
+.rail .update { background: #62d6a7; color: #0f1535; margin-bottom: .5rem; }
+.rail .update:hover { background: #82e3bc; }
+.rail .update:disabled { cursor: default; opacity: .85; }
 .badge { margin-left: auto; min-width: 1.5rem; padding: 0 .4rem; border-radius: .75rem; background: #fff; color: var(--blue); font-size: .875rem; line-height: 1.5rem; text-align: center; }
 [aria-current] .badge { background: var(--blue); color: #fff; }
 .badge:empty { display: none; }

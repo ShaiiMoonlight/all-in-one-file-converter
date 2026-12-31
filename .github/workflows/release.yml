@@ -50,7 +50,7 @@ jobs:
       - name: Install the build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine64 nsis p7zip-full
+          sudo apt-get install -y --no-install-recommends wine64 nsis 7zip
           pip install uv pillow pefile
           mkdir -p "$HOME/mamba"
           curl -sSfL https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2 | tar xj -C "$HOME/mamba" bin/micromamba

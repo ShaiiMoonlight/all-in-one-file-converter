@@ -2,7 +2,7 @@
 import { $, act, call, complain, dropdown, el, keepingFocus, segments, setSettings, settings } from "./common.js";
 
 const FIRST = [["", "Best fit"]];
-let about = {}, helpers = [], changed = () => {}, checking = "";
+let about = {}, helpers = [], changed = () => {}, checking = "", looking = "";
 export const onChange = (f) => { changed = f; };
 
 async function save(changes) {
@@ -40,6 +40,14 @@ async function check() {
   draw();
 }
 
+async function look() {
+  looking = "Checking…";
+  draw();
+  const r = await act("app-check");
+  looking = r ? (r.found ? "A new version is ready. Use the button above Settings to install it." : "You have the newest version.") : "";
+  draw();
+}
+
 function draw() {
   keepingFocus(() => $("options").replaceChildren(
     part("Appearance", row("Theme", "", segments("Theme", "theme", [["system", "Same as Windows"], ["light", "Light"], ["dark", "Dark"]],
@@ -61,15 +69,18 @@ function draw() {
       toggle("firefox", "Use my Firefox sign-ins", "For private posts and sites that ask you to sign in. They’re only sent to the site you’re downloading from. Chrome and Edge keep theirs locked.")),
     part("Privacy", toggle("history", "Keep a history", "A list of what you converted and downloaded, kept only on this computer.")),
     part("About",
-      row("File Converter", about.version ? `Version ${about.version}` : ""),
+      row("File Converter", [about.version && `Version ${about.version}.`, looking].filter(Boolean).join(" "),
+        el("button", { type: "button", className: "button second", id: "set-look", ariaLabel: "Check for a new version of File Converter",
+          disabled: looking === "Checking…", onclick: look }, "Check now")),
+      toggle("updates", "Tell me about new versions", "Looks once a day, on GitHub. Nothing is installed until you say so."),
       row("Downloader", [about.downloader && `Version ${about.downloader}.`, checking || "Updates itself when you use it."].filter(Boolean).join(" "),
-        el("button", { type: "button", className: "button second", id: "set-check", disabled: checking === "Checking…", onclick: check }, "Check now")),
+        el("button", { type: "button", className: "button second", id: "set-check", ariaLabel: "Check for a new version of the downloader", disabled: checking === "Checking…", onclick: check }, "Check now")),
       ...helpers.map((h) => row(h.name, `Free, and needed for ${h.what}.`,
         el("button", { type: "button", className: "button second", onclick: () => act("get", { id: h.id }) }, `Get ${h.name}`))))));
 }
 
 export function open() {
-  checking = "";
+  checking = looking = "";
   draw();
   Promise.all([call("GET", "/api/about"), call("GET", "/api/helpers")]).then(([a, h]) => { about = a; helpers = h; draw(); }).catch(complain);
 }
