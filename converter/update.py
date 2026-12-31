@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -23,6 +24,7 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 FILES = f"https://github.com/{REPO}/releases/download/"
 SETUP = "File.Converter.Setup.exe"
 DAY = 20 * 3600
+PAUSE = 2
 
 
 def number(version: str) -> tuple[int, ...]:
@@ -97,14 +99,11 @@ class Updates:
                 raise ValueError("not a file we can check")
             shutil.rmtree(self.home, ignore_errors=True)
             self.home.mkdir(exist_ok=True)
-            setup, seen, done = self.home / SETUP, hashlib.sha256(), 0
-            with urllib.request.urlopen(self.offer["browser_download_url"], timeout=60) as r, open(setup, "wb") as f:
-                while block := r.read(1 << 20):
-                    f.write(block)
-                    seen.update(block)
-                    done += len(block)
-                    self._now("downloading", done / self.offer["size"])
-            if "sha256:" + seen.hexdigest() != digest:
+            setup = self.home / SETUP
+            self._download(self.offer["browser_download_url"], setup, self.offer["size"])
+            with open(setup, "rb") as f:
+                seen = hashlib.file_digest(f, "sha256").hexdigest()
+            if "sha256:" + seen != digest:
                 raise ValueError("the installer doesn't match the published one")
         except Exception as e:
             log.warning("could not fetch the new version", exc_info=True)
@@ -114,6 +113,32 @@ class Updates:
             raise ConversionError("The disk is full." if full else
                                   "The new version couldn’t be downloaded. Nothing was changed. Try again later.") from e
         return setup
+
+    def _download(self, url: str, to: Path, size: int) -> None:
+        """It's a big file, so carry on where it stopped when the connection drops."""
+        done, failed = 0, 0
+        with open(to, "wb") as f:
+            while done < size:
+                start = done
+                try:
+                    ask = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+                    with urllib.request.urlopen(ask, timeout=60) as r:
+                        if done and r.status != 206:   # it only sends the whole file
+                            f.seek(0)
+                            f.truncate()
+                            start = done = 0
+                        while done < size and (block := r.read1(1 << 20)):
+                            f.write(block)
+                            done += len(block)
+                            self._now("downloading", done / size)
+                    if done < size:
+                        raise ConnectionError("the connection closed early")
+                except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError):
+                    failed = 1 if done > start else failed + 1   # only give up when it stops getting anywhere
+                    if failed > 4:
+                        raise
+                    log.warning("the download stopped at %d of %d", done, size)
+                    time.sleep(PAUSE * failed)
 
     def install(self, setup: Path, close) -> None:
         """Hand over to the installer. It waits for this program to close, then opens the new one."""

@@ -20,18 +20,25 @@ BODY = b"MZ new version" * 1000
 @pytest.fixture
 def github(monkeypatch):
     """A stand-in for GitHub. Change `release` to change what it says."""
-    release = {}
+    release, ranges, cuts, asked = {}, [True], [], []   # cuts: how much to send before hanging up
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
 
         def do_GET(self):
-            body = BODY if self.path.endswith(".exe") else json.dumps(release).encode()
-            self.send_response(200 if release else 404)
+            if not self.path.endswith(".exe"):
+                self.send_response(200 if release else 404)
+                self.end_headers()
+                return self.wfile.write(json.dumps(release).encode())
+            start = int((self.headers["Range"] or "bytes=0-")[6:-1]) if ranges else 0
+            asked.append(start)
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(BODY) - start))
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(BODY[start:start + cuts.pop(0)] if cuts else BODY[start:])
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     base = f"http://127.0.0.1:{server.server_port}/"
+    monkeypatch.setattr(update, "PAUSE", 0)
     monkeypatch.setattr(update, "LATEST", base + "latest")
     monkeypatch.setattr(update, "FILES", base + "files/")
 
@@ -39,6 +46,7 @@ def github(monkeypatch):
         release.update(tag_name=f"v{version}", assets=[{
             "name": SETUP, "size": len(BODY), "digest": "sha256:" + hashlib.sha256(BODY).hexdigest(),
             "browser_download_url": f"{base}files/{SETUP}", **asset}])
+    publish.ranges, publish.cuts, publish.asked = ranges, cuts, asked
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield publish
     server.shutdown()
@@ -68,6 +76,23 @@ def test_only_the_published_file_is_accepted(tmp_path, github, asset):
     with pytest.raises(ConversionError, match="Nothing was changed"):
         u.fetch()
     assert u.state == "available" and not (tmp_path / "update").exists()
+
+
+def test_carries_on_after_a_dropped_connection(tmp_path, github):
+    github("9.0")
+    u = Updates(tmp_path)
+    u.check()
+    github.cuts[:] = [5000, 0, 3000]
+    assert u.fetch().read_bytes() == BODY and github.asked == [0, 5000, 5000, 8000]
+    u.wait()
+    github.ranges.clear()   # a server that can only start from the beginning
+    github.cuts[:] = [5000]
+    assert u.fetch().read_bytes() == BODY
+    u.wait()
+    github.cuts[:] = [0] * 9
+    with pytest.raises(ConversionError, match="Nothing was changed"):
+        u.fetch()
+    assert u.state == "available"
 
 
 def test_through_the_app(tmp_path, github, monkeypatch):
