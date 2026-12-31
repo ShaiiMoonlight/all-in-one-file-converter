@@ -1,0 +1,170 @@
+"""The page and the small server behind it, reachable only with this run's key."""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+import subprocess
+import webbrowser
+from pathlib import Path
+
+import anyio
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from .core import QUIET, WINDOWS, ConversionError, have
+from .downloads import Downloads
+from .jobs import Store
+from .prefs import VERSION
+
+log = logging.getLogger("converter")
+STATIC = Path(__file__).parent / "static"
+HELPERS = [
+    {"id": "libreoffice", "tool": "soffice", "name": "LibreOffice", "url": "https://www.libreoffice.org/download/",
+     "what": "Word, Excel and PowerPoint"},
+    {"id": "calibre", "tool": "ebook-convert", "name": "Calibre", "url": "https://calibre-ebook.com/download",
+     "what": "Kindle and other ebooks"},
+]
+
+
+class NeedsKey:
+    """Other programs and websites can reach local ports, but don't have the key."""
+
+    def __init__(self, app, key: str):
+        self.app, self.key = app, key
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            given = dict(scope["headers"]).get(b"x-key", b"")
+            if not hmac.compare_digest(given, self.key.encode()):
+                return await JSONResponse({"error": "Not allowed."}, 403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def show(path: Path, select: bool) -> None:
+    if WINDOWS:
+        if select:
+            subprocess.Popen(f'explorer /select,"{path}"')
+        else:
+            os.startfile(path)
+    else:
+        subprocess.Popen(["xdg-open", str(path if path.is_dir() else path.parent)], **QUIET)
+
+
+def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=None):
+    """`pick(folder)` shows a file dialog; `on_open()` brings the window forward."""
+    settings, history = downloads.settings, downloads.history
+
+    async def state(request: Request):
+        q, out = request.query_params, {}
+        with store.lock:
+            if q.get("files") != str(store.files_version):
+                out |= {"filesVersion": store.files_version, "files": [f.view() for f in store.files.values()]}
+            if q.get("jobs") != str(store.jobs_version):
+                out |= {"jobsVersion": store.jobs_version, "jobs": [j.view() for j in store.jobs.values()]}
+        with downloads.lock:
+            if q.get("links") != str(downloads.version):
+                out |= {"linksVersion": downloads.version, "links": [k.view() for k in downloads.links.values()]}
+        return JSONResponse(out)
+
+    async def read(request: Request):
+        """Things the page asks for only when it shows them."""
+        what = request.path_params["what"]
+        if what == "settings":
+            return JSONResponse(settings.view())
+        if what == "history":
+            return JSONResponse(await anyio.to_thread.run_sync(history.view))
+        if what == "about":
+            return JSONResponse({"version": VERSION, "downloader": await anyio.to_thread.run_sync(downloads.sites.current)})
+        link = downloads.links.get(request.query_params.get("id", ""))
+        if what == "picture" and link:
+            return JSONResponse({"picture": link.picture})
+        return JSONResponse({"error": "Not found."}, 404)
+
+    async def helpers(request: Request):
+        return JSONResponse([{k: h[k] for k in ("id", "name", "what")} for h in HELPERS if not have(h["tool"])])
+
+    async def act(request: Request):
+        try:
+            body = json.loads(await request.body() or "{}")
+            return JSONResponse(await anyio.to_thread.run_sync(actions[request.path_params["name"]], body) or {})
+        except ConversionError as e:
+            return JSONResponse({"error": str(e)}, 400)
+        except (KeyError, IndexError, StopIteration, TypeError, ValueError):
+            return JSONResponse({"error": "That didn’t work. Try again."}, 400)
+
+    def open_(body):
+        store.add(body["paths"])
+        if on_open:
+            on_open()
+
+    def pick_(body):
+        if pick:
+            store.add(pick(bool(body.get("folder"))))
+
+    def folder_(body):
+        """Choose where results go."""
+        name = body["setting"]
+        if name not in ("convert_to", "download_to"):
+            raise KeyError(name)
+        if chosen := pick and pick(True):
+            settings.change({name: str(chosen[0])})
+
+    def update_(body):
+        try:
+            changed = downloads.sites.update()
+        except Exception as e:
+            log.warning("could not update the downloader", exc_info=True)
+            raise ConversionError("Couldn’t check for a newer version. Check your internet connection.") from e
+        return {"changed": changed, "downloader": downloads.sites.current()}
+
+    def show_(body):
+        done = [j for j in store.jobs.values() if j.saved]
+        if "history" in body:
+            path = history.find(body["history"])
+        elif "link" in body:
+            items = downloads.links[body["link"]].items
+            path = items[body["number"]].saved
+        elif "job" in body:
+            path = store.jobs[body["job"]].saved
+        else:  # the folder most results went to
+            folders = [j.saved.parent for j in done]
+            path = max(set(folders), key=folders.count)
+        if not path.exists():
+            return {"error": "That file has been moved or deleted."}
+        show(path, select=bool(body))
+
+    actions = {
+        "open": open_, "pick": pick_, "show": show_, "folder": folder_, "update": update_,
+        "settings": lambda b: settings.change(b),
+        "forget": lambda b: history.clear(),
+        "look": lambda b: {"added": downloads.add(b["text"])},
+        "download": lambda b: downloads.start(b["link"], b["items"], b["kind"], b["format"], b["quality"]),
+        "stop": lambda b: downloads.stop(b["link"], b.get("items")),
+        "drop-link": lambda b: downloads.remove(b["ids"]),
+        "tidy": lambda b: downloads.tidy(),
+        "convert-saved": lambda b: store.add([i.saved for i in downloads.links[b["link"]].items if i.saved]) and None,
+        "convert": lambda b: store.start([(i["file"], i["target"]) for i in b["items"]]),
+        "remove": lambda b: store.remove(b.get("ids")),
+        "get": lambda b: webbrowser.open(next(h["url"] for h in HELPERS if h["id"] == b["id"])) and None,
+    }
+
+    async def index(request: Request):
+        # The window library runs its own scripts, such as the one for dropped files, through eval.
+        page = (STATIC / "index.html").read_text("utf-8").replace("{theme}", settings["theme"])
+        return HTMLResponse(page, headers={
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-eval'; img-src 'self' data:; frame-ancestors 'none'",
+            "Cache-Control": "no-store"})
+
+    return NeedsKey(Starlette(routes=[
+        Route("/", index),
+        Route("/api/state", state),
+        Route("/api/helpers", helpers),
+        Route("/api/{what}", read),
+        Route("/api/{name}", act, methods=["POST"]),
+        Mount("/static", StaticFiles(directory=STATIC)),
+    ]), key)

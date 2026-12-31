@@ -1,0 +1,149 @@
+"""The desktop window around the page."""
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+
+from .app import create_app
+from .core import WINDOWS
+from .downloads import Downloads
+from .jobs import Store
+from .launch import HOME, OnlyOne
+from .prefs import History, Settings
+
+NAME = "File Converter"
+WEBVIEW = r"{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+
+def ask(text: str, flags: int) -> int:
+    return ctypes.windll.user32.MessageBoxW(None, text, NAME, flags)
+
+
+def _has_webview() -> bool:
+    import winreg
+    for root, path in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients"),
+                       (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\EdgeUpdate\Clients"),
+                       (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\EdgeUpdate\Clients")):
+        try:
+            with winreg.OpenKey(root, f"{path}\\{WEBVIEW}") as k:
+                if winreg.QueryValueEx(k, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def serve(app) -> tuple[uvicorn.Server, int]:
+    """Start the server in the background on whatever port is free."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(app, log_config=None, http="h11", ws="none", lifespan="off"))
+    threading.Thread(target=server.run, args=([sock],), daemon=True).start()
+    while not server.started:
+        time.sleep(0.02)
+    return server, sock.getsockname()[1]
+
+
+def run(one: OnlyOne, paths: list[str]) -> None:
+    log = HOME / "log.txt"
+    logging.basicConfig(filename=log, level=logging.WARNING, filemode="w", encoding="utf-8",
+                        format="%(asctime)s %(name)s %(message)s")
+    settings = Settings(HOME)
+    history = History(HOME, settings)
+    store = Store(HOME / "work", settings=settings, history=history)
+    downloads = Downloads(HOME, settings, history)
+    key = secrets.token_urlsafe(24)
+    window, minimised = None, threading.Event()
+
+    if not WINDOWS:  # for working on the program: use it from a browser
+        server, port = serve(create_app(store, downloads, key))
+        one.announce(port, key)
+        store.add(paths)
+        print(f"http://127.0.0.1:{port}/#{key}", flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            downloads.close()
+            return store.close()
+
+    if not _has_webview():
+        ask("File Converter needs Microsoft Edge WebView2. Search the web for “WebView2 Runtime”, "
+            "install it from microsoft.com, then open File Converter again.", 0x10)
+        sys.exit(1)
+
+    import webview
+    from webview.dom import DOMEventHandler
+
+    def pick(folder: bool):
+        kind = webview.FileDialog.FOLDER if folder else webview.FileDialog.OPEN
+        return window.create_file_dialog(kind, allow_multiple=not folder) or []
+
+    def forward():
+        if window:
+            if minimised.is_set():
+                window.restore()
+            window.on_top = True   # the only way Windows lets a program come forward
+            window.on_top = False
+
+    def dropped(event):
+        found = [p for f in event["dataTransfer"]["files"] if (p := f.get("pywebviewFullPath"))]
+        if found:
+            store.add(found)
+
+    def loaded():
+        window.dom.document.events.drop += DOMEventHandler(dropped, prevent_default=True)
+
+    def closing():
+        if store.busy() or downloads.busy():
+            # Yes/No, warning, "No" preselected, in front of everything
+            return ask("Files are still being converted or downloaded. Close anyway?", 0x4 | 0x30 | 0x100 | 0x40000) == 6
+        return True
+
+    server, port = serve(create_app(store, downloads, key, pick, forward))
+    window = webview.create_window(NAME, f"http://127.0.0.1:{port}/#{key}", width=1180, height=820,
+                                   min_size=(420, 480), background_color="#2438c9")
+    window.events.loaded += loaded
+    window.events.closing += closing
+    window.events.minimized += minimised.set
+    window.events.restored += minimised.clear
+    window.events.maximized += minimised.clear
+    one.announce(port, key)
+    store.add(paths)
+    webview.start(private_mode=True, storage_path=str(HOME / "webview"))
+    downloads.close()
+    store.close()
+    one.note.unlink(missing_ok=True)
+    os._exit(0)  # the server thread has nothing left to save
+
+
+def selftest(folder: Path) -> None:
+    """Without a window: turn every sample into everything it can be, and report."""
+    store = Store(HOME / "work")
+    store.add([folder])
+    while not all(f.ready for f in store.files.values()):
+        time.sleep(0.1)
+    tried, problems = [], []
+    for n in range(max(len(f.targets) for f in store.files.values())):
+        store.start([(f.id, list(f.targets)[n]) for f in store.files.values() if n < len(f.targets)])
+        while store.busy():
+            time.sleep(0.1)
+        for j in list(store.jobs.values()):
+            row = {"name": j.file.origin.name, **{k: getattr(j, k) for k in ("target", "status", "result", "message")}}
+            if row not in tried:
+                tried.append(row)
+                if j.status != "done" or j.result == "changed":
+                    problems.append(f"{row['name']} to {j.target}: {j.message}")
+    report = {"refused": {f.origin.name: f.error for f in store.files.values() if f.error},
+              "tried": tried, "problems": problems}
+    (folder / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), "utf-8")
+    store.close()

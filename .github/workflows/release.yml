@@ -1,0 +1,66 @@
+# Tests every change. When the version in converter/prefs.py is new, also builds
+# the installer and publishes it on the Releases page.
+name: Test and release
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  test:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - name: Install the converters
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg pandoc imagemagick libarchive-tools \
+            libreoffice-writer libreoffice-calc libreoffice-impress calibre
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -n 4
+      - name: Is this version already published?
+        id: version
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' converter/prefs.py)
+          gh release view "v$version" > /dev/null 2>&1 || echo "new=$version" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: test
+    if: ${{ needs.test.outputs.version && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine64 nsis p7zip-full
+          pip install uv pillow pefile
+          mkdir -p "$HOME/mamba"
+          curl -sSfL https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2 | tar xj -C "$HOME/mamba" bin/micromamba
+          echo "$HOME/mamba/bin" >> "$GITHUB_PATH"
+      - run: packaging/build.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          mv "dist/File Converter Setup.exe" dist/File.Converter.Setup.exe
+          gh release create "v$VERSION" dist/File.Converter.Setup.exe --target "$GITHUB_SHA" --title "File Converter $VERSION" \
+            --notes "Download **File.Converter.Setup.exe** and run it. If Windows says it doesn't recognise the program, choose **More info**, then **Run anyway**."
