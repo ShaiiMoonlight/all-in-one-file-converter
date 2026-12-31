@@ -25,6 +25,13 @@ Excel, PowerPoint and older Word files, and turning documents into PDF, need the
 [LibreOffice](https://www.libreoffice.org/download/). Ebooks for Kindle need the free
 [Calibre](https://calibre-ebook.com/download). Install either and those choices appear.
 
+## Make files smaller
+
+Open **Compress**, pick a size such as 10 MB, and drop in videos, sound or pictures.
+Each one is brought under that size, and you see what to expect before you start. Some
+fit without losing anything; the rest lose some detail and say so. Files that already
+fit are left alone.
+
 ## Download from a link
 
 Paste a link to a video, post or playlist and pick video or sound only. It's saved

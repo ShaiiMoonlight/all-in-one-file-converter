@@ -250,7 +250,7 @@ $("open").onclick = () => act("show");
 
 // The window reads the dropped files' locations itself; this only shows where to aim.
 let depth = 0;
-const over = (on) => $("drop").classList.toggle("over", on);
+const over = (on) => { for (const d of document.querySelectorAll(".drop-here")) d.classList.toggle("over", on); };
 addEventListener("dragenter", (e) => { e.preventDefault(); depth++; over(true); });
 addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; over(false); } });
 addEventListener("dragover", (e) => e.preventDefault());

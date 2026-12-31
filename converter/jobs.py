@@ -36,6 +36,7 @@ class File:
     format: str | None = None
     targets: dict = field(default_factory=dict)
     error: str = ""
+    facts: object = None      # what Compress needs to know
 
     def view(self) -> dict:
         f = FORMATS.get(self.format or "")
@@ -57,6 +58,9 @@ class Job:
     result: str = ""          # lossless, changed or lossy, once done
     message: str = ""
     saved: Path | None = None
+    limit: float = 0          # for Compress: bytes allowed, how far along, bytes in the end
+    share: float = 0
+    size: int = 0
     stop: threading.Event = field(default_factory=threading.Event)
 
     def view(self) -> dict:
@@ -162,11 +166,7 @@ class Store:
                 f.folder.mkdir()
                 f.path = f.folder / f"source.{FORMATS[f.format].ext}"
                 self._bring_in(f)
-                f.targets = engines.targets(f.path, f.format)
-                if not f.targets:
-                    helper = HELPER.get(FORMATS[f.format].family)
-                    f.error = (f"Install {helper} to convert this, then open File Converter again." if helper
-                               else f"There's nothing to convert {FORMATS[f.format].label} files to here.")
+                self._describe(f)
         except ConversionError as e:
             f.error = str(e)
         except FileNotFoundError:
@@ -180,6 +180,13 @@ class Store:
         if f.id not in self.files:
             self._tidy(f)
         self._files_changed()
+
+    def _describe(self, f: File) -> None:
+        f.targets = engines.targets(f.path, f.format)
+        if not f.targets:
+            helper = HELPER.get(FORMATS[f.format].family)
+            f.error = (f"Install {helper} to convert this, then open File Converter again." if helper
+                       else f"There's nothing to convert {FORMATS[f.format].label} files to here.")
 
     @staticmethod
     def _bring_in(f: File) -> None:
@@ -223,6 +230,10 @@ class Store:
                     raise KeyError(target)
                 jid = secrets.token_hex(6)
                 new.append(Job(jid, f, target, f.folder / f"job-{jid}"))
+            self._queue(new)
+
+    def _queue(self, new: list[Job]) -> None:
+        with self.lock:
             for job in new:
                 # One result per file is shown, so an older attempt makes way.
                 for old in [j for j in self.jobs.values() if j.file is job.file]:
@@ -283,8 +294,8 @@ class Store:
             raise Cancelled
         self._save(job, outs, FORMATS[target.id].ext)
 
-    def _save(self, job: Job, outs: list[Path], ext: str) -> None:
-        base = stem(job.file.origin.name)
+    def _save(self, job: Job, outs: list[Path], ext: str, added: str = "", what: str = "converted") -> None:
+        base = stem(job.file.origin.name) + added
         own = self.settings["convert_to"] if self.settings else ""
         folder = Path(own) if own else job.file.origin.parent / SAVE_FOLDER
         try:
@@ -305,4 +316,24 @@ class Store:
             raise
         job.saved = dest
         if self.history:
-            self.history.add("converted", dest, job.file.origin.name, job.result)
+            self.history.add(what, dest, job.file.origin.name, job.result)
+
+
+class Desk:
+    """The pages that take files. New ones go to whichever is showing."""
+
+    def __init__(self, **stores: Store):
+        self.stores, self.page = stores, "convert"
+
+    def turn(self, page: str) -> None:
+        self.page = page if page in self.stores else "convert"
+
+    def add(self, paths) -> None:
+        self.stores[self.page].add(paths)
+
+    def busy(self) -> bool:
+        return any(s.busy() for s in self.stores.values())
+
+    def close(self) -> None:
+        for s in self.stores.values():
+            s.close()

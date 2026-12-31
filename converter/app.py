@@ -18,7 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from .core import QUIET, WINDOWS, ConversionError, have
 from .downloads import Downloads
-from .jobs import Store
+from .jobs import Desk, Store
 from .prefs import VERSION
 from .update import Updates
 
@@ -57,10 +57,12 @@ def show(path: Path, select: bool) -> None:
 
 
 def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=None, updates: Updates | None = None,
-               close=lambda: None):
+               close=lambda: None, desk: Desk | None = None):
     """`pick(folder)` shows a file dialog; `on_open()` brings the window forward;
     `close()` ends the program so that an update can replace it."""
     settings, history = downloads.settings, downloads.history
+    desk = desk or Desk(convert=store)
+    small = desk.stores.get("compress")
 
     async def state(request: Request):
         q, out = request.query_params, {}
@@ -69,6 +71,10 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
                 out |= {"filesVersion": store.files_version, "files": [f.view() for f in store.files.values()]}
             if q.get("jobs") != str(store.jobs_version):
                 out |= {"jobsVersion": store.jobs_version, "jobs": [j.view() for j in store.jobs.values()]}
+        if small:
+            with small.lock:
+                if q.get("small") != small.version:
+                    out |= {"smallVersion": small.version, "small": small.view()}
         with downloads.lock:
             if q.get("links") != str(downloads.version):
                 out |= {"linksVersion": downloads.version, "links": [k.view() for k in downloads.links.values()]}
@@ -109,7 +115,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
 
     def pick_(body):
         if pick:
-            store.add(pick(bool(body.get("folder"))))
+            desk.add(pick(bool(body.get("folder"))))
 
     def folder_(body):
         """Choose where results go."""
@@ -136,7 +142,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
 
     def app_install(body):
         def idle():
-            if store.busy() or downloads.busy():
+            if desk.busy() or downloads.busy():
                 raise ConversionError("Files are still being converted or downloaded. Update when they’re done.")
         idle()
         setup = updates.fetch()
@@ -148,14 +154,15 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         updates.install(setup, close)
 
     def show_(body):
-        done = [j for j in store.jobs.values() if j.saved]
+        here = desk.stores[body.pop("page", "convert")]
+        done = [j for j in here.jobs.values() if j.saved]
         if "history" in body:
             path = history.find(body["history"])
         elif "link" in body:
             items = downloads.links[body["link"]].items
             path = items[body["number"]].saved
         elif "job" in body:
-            path = store.jobs[body["job"]].saved
+            path = here.jobs[body["job"]].saved
         else:  # the folder most results went to
             folders = [j.saved.parent for j in done]
             path = max(set(folders), key=folders.count)
@@ -174,8 +181,11 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         "drop-link": lambda b: downloads.remove(b["ids"]),
         "tidy": lambda b: downloads.tidy(),
         "convert-saved": lambda b: store.add([i.saved for i in downloads.links[b["link"]].items if i.saved]) and None,
+        "page": lambda b: desk.turn(b["page"]),
+        "limit": lambda b: small.set_limit(b["megabytes"]),
+        "compress": lambda b: small.begin(),
         "convert": lambda b: store.start([(i["file"], i["target"]) for i in b["items"]]),
-        "remove": lambda b: store.remove(b.get("ids")),
+        "remove": lambda b: desk.stores[b.get("page", "convert")].remove(b.get("ids")),
         "get": lambda b: webbrowser.open(next(h["url"] for h in HELPERS if h["id"] == b["id"])) and None,
     }
 

@@ -89,8 +89,9 @@ def _kill(proc: subprocess.Popen) -> None:
 
 
 def run(cmd: list, *, timeout: float | None = None, cwd: Path | None = None,
-        env: dict | None = None) -> bytes:
-    """Run a program and return its output. Raises ConversionError on failure."""
+        env: dict | None = None, tick=None) -> bytes:
+    """Run a program and return its output. Raises ConversionError on failure.
+    `tick()` is called now and then while it works."""
     event = cancel_event.get()
     cmd = [tool(str(cmd[0])) or cmd[0], *cmd[1:]]
     name = Path(str(cmd[0])).stem
@@ -105,6 +106,8 @@ def run(cmd: list, *, timeout: float | None = None, cwd: Path | None = None,
                 proc.wait(timeout=0.25)
                 break
             except subprocess.TimeoutExpired:
+                if tick:
+                    tick()
                 if event and event.is_set():
                     _kill(proc)
                     raise Cancelled from None

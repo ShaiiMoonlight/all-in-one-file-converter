@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -15,9 +16,11 @@ from pathlib import Path
 import uvicorn
 
 from .app import create_app
-from .core import WINDOWS
+from .compress import Compress
+from .core import WINDOWS, ConversionError
 from .downloads import Downloads
-from .jobs import Store
+from .engines import compress
+from .jobs import Desk, Store
 from .launch import HOME, OnlyOne
 from .prefs import History, Settings
 from .update import Updates
@@ -62,6 +65,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     settings = Settings(HOME)
     history = History(HOME, settings)
     store = Store(HOME / "work", settings=settings, history=history)
+    desk = Desk(convert=store, compress=Compress(HOME / "work-compress", 2, settings, history))
     downloads = Downloads(HOME, settings, history)
     updates = Updates(HOME)
     if settings["updates"] and updates.due():
@@ -70,7 +74,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     window, minimised = None, threading.Event()
 
     if not WINDOWS:  # for working on the program: use it from a browser
-        server, port = serve(create_app(store, downloads, key, updates=updates))
+        server, port = serve(create_app(store, downloads, key, updates=updates, desk=desk))
         one.announce(port, key)
         store.add(paths)
         print(f"http://127.0.0.1:{port}/#{key}", flush=True)
@@ -78,7 +82,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
             threading.Event().wait()
         except KeyboardInterrupt:
             downloads.close()
-            return store.close()
+            return desk.close()
 
     if not _has_webview():
         ask("File Converter needs Microsoft Edge WebView2. Search the web for “WebView2 Runtime”, "
@@ -102,18 +106,18 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     def dropped(event):
         found = [p for f in event["dataTransfer"]["files"] if (p := f.get("pywebviewFullPath"))]
         if found:
-            store.add(found)
+            desk.add(found)
 
     def loaded():
         window.dom.document.events.drop += DOMEventHandler(dropped, prevent_default=True)
 
     def closing():
-        if store.busy() or downloads.busy():
+        if desk.busy() or downloads.busy():
             # Yes/No, warning, "No" preselected, in front of everything
             return ask("Files are still being converted or downloaded. Close anyway?", 0x4 | 0x30 | 0x100 | 0x40000) == 6
         return True
 
-    server, port = serve(create_app(store, downloads, key, pick, forward, updates, lambda: window.destroy()))
+    server, port = serve(create_app(store, downloads, key, pick, forward, updates, lambda: window.destroy(), desk))
     window = webview.create_window(NAME, f"http://127.0.0.1:{port}/#{key}", width=1180, height=820,
                                    min_size=(420, 480), background_color="#2438c9")
     window.events.loaded += loaded
@@ -125,7 +129,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     store.add(paths)
     webview.start(private_mode=True, storage_path=str(HOME / "webview"))
     downloads.close()
-    store.close()
+    desk.close()
     one.note.unlink(missing_ok=True)
     os._exit(0)  # the server thread has nothing left to save
 
@@ -147,6 +151,24 @@ def selftest(folder: Path) -> None:
                 tried.append(row)
                 if j.status != "done" or j.result == "changed":
                     problems.append(f"{row['name']} to {j.target}: {j.message}")
+    room = HOME / "work" / "small"
+    for f in list(store.files.values()):   # and make each one a third smaller
+        try:
+            facts = compress.look(f.path, f.format) if f.format else None
+        except ConversionError:
+            continue
+        if not facts or facts.size < 20_000:
+            continue
+        room.mkdir()
+        row = {"name": f.origin.name, "target": "smaller", "from": facts.size}
+        try:
+            out, kind, row["result"], row["message"] = compress.shrink(f.path, facts, facts.size * 2 / 3, room)
+            row |= {"status": "done", "to": out.stat().st_size, "kind": kind}
+        except Exception as e:
+            row |= {"status": "failed", "message": repr(e)}
+            problems.append(f"{row['name']} smaller: {e}")
+        tried.append(row)
+        shutil.rmtree(room)
     report = {"refused": {f.origin.name: f.error for f in store.files.values() if f.error},
               "tried": tried, "problems": problems}
     (folder / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), "utf-8")

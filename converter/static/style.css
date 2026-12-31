@@ -97,7 +97,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 main { margin-left: var(--rail); }
 .page { min-height: 100vh; display: flex; flex-direction: column; }
 .top { display: flex; align-items: center; gap: clamp(1.25rem, 4vw, 3rem); padding: clamp(2rem, 7vh, 4rem) clamp(1.25rem, 4vw, 3rem); color: #fff; }
-.sign-big { width: clamp(6rem, 17vw, 11rem); stroke-width: 15; stroke-linecap: butt; stroke-linejoin: miter; }
+.sign-big { overflow: visible; width: clamp(6rem, 17vw, 11rem); stroke-width: 15; stroke-linecap: butt; stroke-linejoin: miter; }
 .sign-big path { transition: transform .2s; }
 .top-text { flex: 1; min-width: 0; }
 .top h1 { font-size: clamp(1.9rem, 4.6vw, 3.1rem); line-height: 1.05; font-weight: 800; letter-spacing: -.025em; text-wrap: balance; }
@@ -205,6 +205,25 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: .3r
 .videos li { padding: .5rem 0; border-top: 1px solid var(--page); }
 .videos .state-box { padding-left: 1.9rem; font-size: .9rem; }
 .links-foot { text-align: right; }
+
+/* Compress */
+#page-compress .top.over .lower { transform: translateY(6px); }
+#page-compress .top.over .upper { transform: translateY(-6px); }
+.small-title { font-size: 1.2rem; font-weight: 800; letter-spacing: -.01em; margin-bottom: .75rem; }
+.sizes { align-items: center; }
+.chip.size:hover { border-color: var(--accent); }
+.chip.size[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+.typed { display: flex; align-items: center; gap: .5rem; font-weight: 650; }
+.typed input { width: 6rem; min-height: 2.5rem; padding: .3rem .7rem; background: var(--sheet); border: 2px solid var(--line); border-radius: .7rem; }
+.sizes .note { color: var(--soft); }
+.small-list { list-style: none; margin: -.25rem 0 0; padding: 0; }
+.small-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.small-list li:first-child { border-top: 0; padding-top: 0; }
+.small-list .name { font-weight: 650; }
+.small-list .name small { font-weight: 400; }
+.small-list .state-box { grid-column: 1 / -1; margin: 0; color: var(--soft); }
+.small-list .state-box .exact { color: var(--exact); }
+.small-list .state-box .near { color: var(--near); }
 
 /* History and Settings */
 #past .group h2, #options .group > h2 { font-size: 1.2rem; font-weight: 800; letter-spacing: -.01em; }

@@ -11,7 +11,7 @@ from pathlib import Path
 from .formats import FORMATS
 
 log = logging.getLogger("converter")
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 VIDEO = ("mp4", "mkv", "webm", "mov")
 SOUND = ("original", "mp3", "m4a", "wav", "flac")
 QUALITY = (0, 2160, 1440, 1080, 720, 480, 360)   # 0 is the best there is
@@ -69,6 +69,7 @@ SETTINGS = {
     "sound": ("original", SOUND.__contains__),
     "quality": (0, QUALITY.__contains__),
     "firefox": (False, lambda v: isinstance(v, bool)),
+    "limit": (10, lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0.1 <= v <= 100_000),   # megabytes
     "history": (True, lambda v: isinstance(v, bool)),
     "updates": (True, lambda v: isinstance(v, bool)),
 }
@@ -114,7 +115,7 @@ class History:
         self.lock = threading.Lock()
 
     def add(self, what: str, saved: Path, source: str, result: str) -> None:
-        """`what` is converted or downloaded; `source` is a file name or a website."""
+        """`what` is converted, compressed or downloaded; `source` is a file name or a website."""
         if not self.settings["history"]:
             return
         with self.lock:

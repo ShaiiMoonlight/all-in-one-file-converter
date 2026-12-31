@@ -1,12 +1,13 @@
 // Turns the pages and keeps them in step with the program.
 import { $, act, call, complain, onAct, setSettings, settings } from "./common.js";
 import * as convert from "./convert.js";
+import * as compress from "./compress.js";
 import * as download from "./download.js";
 import * as past from "./history.js";
 import * as options from "./settings.js";
 
-const pages = { convert, download, history: past, settings: options };
-let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0;
+const pages = { convert, compress, download, history: past, settings: options };
+let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0, smallVersion = "";
 
 export function go(name) {
   if (name === now) return;
@@ -17,14 +18,17 @@ export function go(name) {
   }
   scrollTo(0, 0);
   pages[name].open?.();
+  call("POST", "/api/page", { page: name }).catch(complain);   // dropped files go to the page that is showing
 }
 
 async function refresh() {
-  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}`);
+  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}&small=${smallVersion}`);
   filesVersion = news.filesVersion ?? filesVersion;
   jobsVersion = news.jobsVersion ?? jobsVersion;
   linksVersion = news.linksVersion ?? linksVersion;
   appVersion = news.appVersion ?? appVersion;
+  smallVersion = news.smallVersion ?? smallVersion;
+  if (news.small) compress.update(news.small);
   if (news.app) newVersion(news.app);
   if (convert.update(news)) go("convert");   // files came from Explorer, a drop, or a finished download
   if (news.links) download.update(news.links);
@@ -63,8 +67,8 @@ onAct(refresh);
 options.onChange(() => { document.documentElement.dataset.theme = settings.theme; convert.draw(); download.draw(true); });
 call("GET", "/api/settings").then(setSettings).catch(complain).then(() => { go("convert"); follow(); });
 
-// Files belong to Convert and links to Download, wherever they are let go.
-addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) go("convert"); });
+// Files go to Convert unless Compress is open. Links always go to Download.
+addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files") && now !== "compress") go("convert"); });
 addEventListener("drop", (e) => {
   const link = e.dataTransfer?.files.length ? "" : e.dataTransfer?.getData("text/uri-list");
   if (link) { go("download"); download.find(link); }
