@@ -31,6 +31,9 @@ export async function call(method, url, body) {
 /** Where the page's own player finds a file. */
 export const playing = (id) => `/play/${KEY}/${id}`;
 
+/** A picture of one page of a PDF, counting from 0. */
+export const paper = (id, n, side) => `/paper/${KEY}/${id}/${n}/${side}`;
+
 let again = async () => {};
 export const onAct = (f) => { again = f; };
 export const act = (name, body = {}) => call("POST", `/api/${name}`, body).then(async (r) => { await again(); return r; }).catch((e) => { complain(e); return null; });

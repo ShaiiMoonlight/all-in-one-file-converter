@@ -39,6 +39,13 @@ want. Sound is cut anywhere without losing anything. A video kept as an exact co
 only start at certain points, so it may begin a moment early; choose **To the split
 second** to start exactly where you said, compressed again at high quality.
 
+## PDFs
+
+Open **PDF** and drop in one or more. Every page is shown: drag pages into the order you
+want, turn them, take some out, or split the PDF where you like. Several PDFs become one.
+Pages are moved without being redrawn, and each is checked against your original. To make
+a PDF smaller, choose how sharp its pictures and scans stay; typed text is never touched.
+
 ## Download from a link
 
 Paste a link to a video, post or playlist and pick video or sound only. It's saved

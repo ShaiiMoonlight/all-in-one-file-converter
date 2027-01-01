@@ -19,9 +19,10 @@ from .app import create_app
 from .compress import Compress
 from .core import WINDOWS, ConversionError
 from .downloads import Downloads
-from .engines import compress, trim
+from .engines import compress, pdf, trim
 from .jobs import Desk, Store
 from .launch import HOME, OnlyOne
+from .pdf import Pdf
 from .prefs import History, Settings
 from .trim import Trim
 from .update import Updates
@@ -67,7 +68,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     history = History(HOME, settings)
     store = Store(HOME / "work", settings=settings, history=history)
     desk = Desk(convert=store, compress=Compress(HOME / "work-compress", 2, settings, history),
-                trim=Trim(HOME / "work-trim", 2, settings, history))
+                trim=Trim(HOME / "work-trim", 2, settings, history), pdf=Pdf(HOME / "work-pdf", 1, settings, history))
     downloads = Downloads(HOME, settings, history)
     updates = Updates(HOME)
     if settings["updates"] and updates.due():
@@ -186,6 +187,21 @@ def selftest(folder: Path) -> None:
                 row |= {"status": "failed", "message": repr(e)}
             if row["status"] == "failed" or row["result"] == "changed":
                 problems.append(f"{row['name']} {row['target']}: {row['message']}")
+            tried.append(row)
+            shutil.rmtree(room)
+    papers = [f for f in store.files.values() if f.format == "pdf"]
+    if papers:   # and turn, join, split and shrink the PDFs
+        parts = [[(f.path, n, 1) for f in papers for n in range(pdf.look(f.path, "pdf").pages)], [(papers[0].path, 0, 0)]]
+        for pictures in pdf.PICTURES:
+            room.mkdir()
+            row = {"name": f"{len(papers)} PDFs", "target": f"pdf {pictures}"}
+            try:
+                outs, row["result"] = pdf.save(parts, {str(f.path): f.origin.stem for f in papers}, pictures, room)
+                row |= {"status": "done", "message": "", "to": [o.stat().st_size for o in outs], "picture": len(pdf.picture(outs[0], 0, 360))}
+            except Exception as e:
+                row |= {"status": "failed", "message": repr(e)}
+            if row["status"] == "failed" or row["result"] == "changed":
+                problems.append(f"{row['target']}: {row['message']}")
             tried.append(row)
             shutil.rmtree(room)
     report = {"refused": {f.origin.name: f.error for f in store.files.values() if f.error},

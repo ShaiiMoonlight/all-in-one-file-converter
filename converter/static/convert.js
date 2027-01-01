@@ -251,9 +251,11 @@ $("open").onclick = () => act("show");
 // The window reads the dropped files' locations itself; this only shows where to aim.
 let depth = 0;
 const over = (on) => { for (const d of document.querySelectorAll(".drop-here")) d.classList.toggle("over", on); };
-addEventListener("dragenter", (e) => { e.preventDefault(); depth++; over(true); });
-addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; over(false); } });
-addEventListener("dragover", (e) => e.preventDefault());
+// Pages being moved around on the PDF page are drags too, but not of files.
+const inside = (e) => e.dataTransfer?.types.includes("text/x-pages");
+addEventListener("dragenter", (e) => { if (inside(e)) return; e.preventDefault(); depth++; over(true); });
+addEventListener("dragleave", (e) => { if (inside(e)) return; if (--depth <= 0) { depth = 0; over(false); } });
+addEventListener("dragover", (e) => { if (!inside(e)) e.preventDefault(); });
 addEventListener("drop", (e) => { e.preventDefault(); depth = 0; over(false); });
 
 

@@ -4,11 +4,12 @@ import * as convert from "./convert.js";
 import * as compress from "./compress.js";
 import * as download from "./download.js";
 import * as past from "./history.js";
+import * as pdf from "./pdf.js";
 import * as options from "./settings.js";
 import * as trim from "./trim.js";
 
-const pages = { convert, compress, trim, download, history: past, settings: options };
-let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0, smallVersion = "", trimVersion = "";
+const pages = { convert, compress, trim, pdf, download, history: past, settings: options };
+let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0, smallVersion = "", trimVersion = "", pdfVersion = "";
 
 export function go(name) {
   if (name === now) return;
@@ -24,7 +25,7 @@ export function go(name) {
 }
 
 async function refresh() {
-  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}&small=${smallVersion}&trim=${trimVersion}`);
+  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}&small=${smallVersion}&trim=${trimVersion}&pdf=${pdfVersion}`);
   filesVersion = news.filesVersion ?? filesVersion;
   jobsVersion = news.jobsVersion ?? jobsVersion;
   linksVersion = news.linksVersion ?? linksVersion;
@@ -33,6 +34,8 @@ async function refresh() {
   if (news.small) compress.update(news.small);
   trimVersion = news.trimVersion ?? trimVersion;
   if (news.trim) trim.update(news.trim);
+  pdfVersion = news.pdfVersion ?? pdfVersion;
+  if (news.pdf) pdf.update(news.pdf);
   if (news.app) newVersion(news.app);
   if (convert.update(news)) go("convert");   // files came from Explorer, a drop, or a finished download
   if (news.links) download.update(news.links);
@@ -72,7 +75,7 @@ options.onChange(() => { document.documentElement.dataset.theme = settings.theme
 call("GET", "/api/settings").then(setSettings).catch(complain).then(() => { go("convert"); follow(); });
 
 // Files go to Convert unless another page that takes files is open. Links always go to Download.
-addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files") && !["compress", "trim"].includes(now)) go("convert"); });
+addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files") && !["compress", "trim", "pdf"].includes(now)) go("convert"); });
 addEventListener("drop", (e) => {
   const link = e.dataTransfer?.files.length ? "" : e.dataTransfer?.getData("text/uri-list");
   if (link) { go("download"); download.find(link); }

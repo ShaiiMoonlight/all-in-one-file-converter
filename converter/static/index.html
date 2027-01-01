@@ -14,6 +14,7 @@
   <button type="button" data-go="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Download</span><b id="count-download" class="badge"></b></button>
   <button type="button" data-go="compress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6m-3-3 3 3 3-3M12 21v-6m-3 3 3-3 3 3M4 12h16"/></svg><span>Compress</span><b id="count-compress" class="badge"></b></button>
   <button type="button" data-go="trim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v14h4M16 5h4v14h-4M12 9v6"/></svg><span>Trim</span><b id="count-trim" class="badge"></b></button>
+  <button type="button" data-go="pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 8v13h11"/></svg><span>PDF</span><b id="count-pdf" class="badge"></b></button>
   <button type="button" data-go="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg><span>History</span></button>
   <button type="button" id="app-update" class="update last" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6m-6 6 6-6 6 6"/></svg><span id="app-update-text" role="status"></span></button>
   <button type="button" data-go="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8m6 0h2M4 16h2m6 0h8"/><circle cx="15" cy="8" r="2.5"/><circle cx="9" cy="16" r="2.5"/></svg><span>Settings</span></button>
@@ -117,6 +118,35 @@
         <p><b class="near">≈</b> <span><strong>Or start at the split second you choose.</strong> The video is then compressed again at high quality.</span></p>
       </div>
     </div>
+  </section>
+
+  <section class="page" id="page-pdf" aria-labelledby="title-pdf" hidden>
+    <header id="drop-pdf" class="top drop-here">
+      <svg class="sign-big" viewBox="0 0 100 100" aria-hidden="true"><path class="front" d="M36 8h34l20 20v44H36z"/><path class="back" d="M12 30v62h52"/></svg>
+      <div class="top-text">
+        <h1 id="title-pdf">Drop PDFs to join, split or shrink</h1>
+        <p>Every page is shown, so you can move, turn or remove it. Your originals are never changed.</p>
+        <div class="top-actions"><button id="pick-pdf" type="button" class="button light">Choose files</button></div>
+      </div>
+    </header>
+    <div class="sheet">
+      <div id="pdf-files"></div>
+      <div id="pdf-tools" class="tools" role="toolbar" aria-label="Pages" hidden></div>
+      <p id="pdf-said" class="unseen" role="status"></p>
+      <div id="pdf-pages"></div>
+      <div id="pdf-help" class="help">
+        <p><b class="exact">=</b> <span><strong>Pages are moved, never redrawn.</strong> Each one is checked against your original.</span></p>
+        <p><b class="exact">=</b> <span><strong>Pages you remove are really gone</strong> from the new PDF, not just hidden.</span></p>
+        <p><b class="near">≈</b> <span><strong>Shrinking is up to you.</strong> It makes pictures and scans less sharp. Typed text stays as it is.</span></p>
+      </div>
+    </div>
+    <footer id="pdf-bar" class="bar" hidden>
+      <div id="pdf-summary" class="bar-says" role="status"></div>
+      <button id="pdf-clear" type="button" class="button quiet">Clear all</button>
+      <button id="pdf-show" type="button" class="button second" hidden>Show in folder</button>
+      <button id="pdf-save" type="button" class="button solid">Save PDF</button>
+    </footer>
+    <dialog id="pdf-close-up" aria-labelledby="pdf-close-up-title"></dialog>
   </section>
 
   <section class="page" id="page-history" aria-labelledby="title-history" hidden>

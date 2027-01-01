@@ -62,6 +62,8 @@ class Job:
     share: float = 0
     cut: tuple = ()           # for Trim: start, end, as an exact copy
     size: int = 0
+    parts: list = field(default_factory=list)   # for PDF: what goes in each, and the size before
+    before: int = 0
     stop: threading.Event = field(default_factory=threading.Event)
 
     def view(self) -> dict:
@@ -295,14 +297,15 @@ class Store:
             raise Cancelled
         self._save(job, outs, FORMATS[target.id].ext)
 
-    def _save(self, job: Job, outs: list[Path], ext: str, added: str = "", what: str = "converted") -> None:
+    def _save(self, job: Job, outs: list[Path], ext: str, added: str = "", what: str = "converted",
+              source: str = "") -> None:
         base = stem(job.file.origin.name) + added
         own = self.settings["convert_to"] if self.settings else ""
         folder = Path(own) if own else job.file.origin.parent / SAVE_FOLDER
         try:
             folder.mkdir(exist_ok=True, parents=bool(own))
             # A folder of its own when there are several, such as one per page.
-            dest = free_name(folder, base, f".{ext}") if len(outs) == 1 else free_name(folder, f"{base} ({ext})", "")
+            dest = free_name(folder, base, f".{ext}") if len(outs) == 1 else free_name(folder, base if added else f"{base} ({ext})", "")
         except OSError as e:
             raise ConversionError(f"Can't save in {folder}. The folder may be read-only.") from e
         try:
@@ -311,13 +314,13 @@ class Store:
             else:
                 digits = len(str(len(outs)))
                 for n, o in enumerate(outs, 1):
-                    move(o, dest / f"{base}-{n:0{digits}}.{ext}")
+                    move(o, dest / f"{stem(job.file.origin.name)}-{n:0{digits}}.{ext}")
         except OSError:
             shutil.rmtree(dest, ignore_errors=True) if dest.is_dir() else dest.unlink(missing_ok=True)
             raise
         job.saved = dest
         if self.history:
-            self.history.add(what, dest, job.file.origin.name, job.result)
+            self.history.add(what, dest, source or job.file.origin.name, job.result)
 
 
 class Desk:

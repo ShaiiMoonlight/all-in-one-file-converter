@@ -11,7 +11,7 @@ from pathlib import Path
 from .formats import FORMATS
 
 log = logging.getLogger("converter")
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 VIDEO = ("mp4", "mkv", "webm", "mov")
 SOUND = ("original", "mp3", "m4a", "wav", "flac")
 QUALITY = (0, 2160, 1440, 1080, 720, 480, 360)   # 0 is the best there is
@@ -115,7 +115,7 @@ class History:
         self.lock = threading.Lock()
 
     def add(self, what: str, saved: Path, source: str, result: str) -> None:
-        """`what` is converted, compressed, trimmed or downloaded; `source` is a file name or a website."""
+        """`what` is converted, compressed, trimmed, downloaded, or for PDFs joined, split, edited or shrunk; `source` is a file name or a website."""
         if not self.settings["history"]:
             return
         with self.lock:

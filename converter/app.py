@@ -19,6 +19,7 @@ from starlette.staticfiles import StaticFiles
 
 from .core import QUIET, WINDOWS, ConversionError, have
 from .downloads import Downloads
+from .engines import pdf as papers
 from .engines import trim as cutting
 from .jobs import Desk, Store
 from .prefs import VERSION
@@ -64,7 +65,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
     `close()` ends the program so that an update can replace it."""
     settings, history = downloads.settings, downloads.history
     desk = desk or Desk(convert=store)
-    small, trim = desk.stores.get("compress"), desk.stores.get("trim")
+    small, trim, pdf = (desk.stores.get(name) for name in ("compress", "trim", "pdf"))
 
     async def state(request: Request):
         q, out = request.query_params, {}
@@ -73,14 +74,11 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
                 out |= {"filesVersion": store.files_version, "files": [f.view() for f in store.files.values()]}
             if q.get("jobs") != str(store.jobs_version):
                 out |= {"jobsVersion": store.jobs_version, "jobs": [j.view() for j in store.jobs.values()]}
-        if small:
-            with small.lock:
-                if q.get("small") != small.version:
-                    out |= {"smallVersion": small.version, "small": small.view()}
-        if trim:
-            with trim.lock:
-                if q.get("trim") != trim.version:
-                    out |= {"trimVersion": trim.version, "trim": trim.view()}
+        for name, page in (("small", small), ("trim", trim), ("pdf", pdf)):
+            if page:
+                with page.lock:
+                    if q.get(name) != page.version:
+                        out |= {f"{name}Version": page.version, name: page.view()}
         with downloads.lock:
             if q.get("links") != str(downloads.version):
                 out |= {"linksVersion": downloads.version, "links": [k.view() for k in downloads.links.values()]}
@@ -119,6 +117,21 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         except (KeyError, AttributeError):
             return Response(status_code=404)
         return FileResponse(f.path, media_type=mimetypes.guess_type(f.path.name)[0] or "application/octet-stream")
+
+    async def paper(request: Request):
+        """A picture of one page of a PDF. Pictures can't send a header either."""
+        p = request.path_params
+        if not hmac.compare_digest(p["key"].encode(), key.encode()):
+            return Response(status_code=403)
+        try:
+            f = pdf.find(p["id"])
+            data = await anyio.to_thread.run_sync(papers.picture, f.path, p["n"], min(p["side"], 2400))
+        except (KeyError, AttributeError):
+            return Response(status_code=404)
+        except Exception:   # one page that can't be drawn can still be moved
+            log.warning("could not draw a page", exc_info=True)
+            return Response(status_code=404)
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     async def helpers(request: Request):
         return JSONResponse([{k: h[k] for k in ("id", "name", "what")} for h in HELPERS if not have(h["tool"])])
@@ -210,6 +223,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         "compress": lambda b: small.begin(),
         "cut-point": lambda b: {"at": cutting.cut_point(trim.find(b["file"]).path, float(b["start"]))},
         "trim": lambda b: trim.begin(b["file"], b["start"], b["end"], b["exact"]),
+        "pdf-save": lambda b: pdf.begin(b["parts"], b["pictures"]),
         "convert": lambda b: store.start([(i["file"], i["target"]) for i in b["items"]]),
         "remove": lambda b: desk.stores[b.get("page", "convert")].remove(b.get("ids")),
         "get": lambda b: webbrowser.open(next(h["url"] for h in HELPERS if h["id"] == b["id"])) and None,
@@ -229,5 +243,6 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         Route("/api/{what}", read),
         Route("/api/{name}", act, methods=["POST"]),
         Route("/play/{key}/{id}", play),
+        Route("/paper/{key}/{id}/{n:int}/{side:int}", paper),
         Mount("/static", StaticFiles(directory=STATIC)),
     ]), key)

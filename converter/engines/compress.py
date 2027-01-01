@@ -80,6 +80,8 @@ def look(path: Path, fmt: str) -> Facts:
             raise ConversionError(f"Moving {FORMATS[fmt].label} pictures can’t be compressed yet.")
         if not moving:
             return Facts("picture", fmt, size, width=info.size[0] if info else 0, height=info.size[1] if info else 0)
+    if fmt == "pdf":
+        raise ConversionError("PDFs are made smaller on the PDF page.")
     if family not in ("video", "audio") and not moving:
         raise ConversionError("Only videos, sound and pictures can be compressed.")
     if not have("ffmpeg"):

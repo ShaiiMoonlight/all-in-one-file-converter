@@ -15,7 +15,8 @@ function row(i) {
   const time = new Date(i.when * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return el("li", {}, el("b", { className: sign[0], title: sign[2], ariaLabel: sign[2], role: "img" }, sign[1]),
     el("div", {}, el("p", { className: "name", title: i.path }, i.name),
-      el("p", { className: "address", title: i.folder }, `${{ downloaded: "Downloaded", compressed: "Compressed", trimmed: "Trimmed" }[i.what] || "Converted"} from ${i.source}, ${time}`)),
+      el("p", { className: "address", title: i.folder }, `${{ downloaded: "Downloaded", compressed: "Compressed", trimmed: "Trimmed",
+        joined: "Joined", split: "Split", edited: "Edited", shrunk: "Made smaller" }[i.what] || "Converted"} from ${i.source}, ${time}`)),
     el("button", { type: "button", className: "link", ariaLabel: `Show ${i.name} in its folder`, onclick: () => act("show", { history: i.id }) }, "Show"));
 }
 
@@ -30,7 +31,7 @@ export async function open() {
   $("forget").hidden = !items.length;
   $("past").replaceChildren(...items.length ? [...days].map(([name, list]) =>
     el("section", { className: "group" }, el("h2", {}, name), el("ul", { className: "past" }, ...list.map(row))))
-    : [el("p", { className: "empty" }, settings.history ? "Files you convert, compress, trim or download will be listed here."
+    : [el("p", { className: "empty" }, settings.history ? "Everything you make or download will be listed here."
       : "History is turned off in Settings.")]);
 }
 
