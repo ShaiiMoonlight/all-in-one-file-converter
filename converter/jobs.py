@@ -60,6 +60,7 @@ class Job:
     saved: Path | None = None
     limit: float = 0          # for Compress: bytes allowed, how far along, bytes in the end
     share: float = 0
+    cut: tuple = ()           # for Trim: start, end, as an exact copy
     size: int = 0
     stop: threading.Event = field(default_factory=threading.Event)
 

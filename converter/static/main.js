@@ -5,12 +5,14 @@ import * as compress from "./compress.js";
 import * as download from "./download.js";
 import * as past from "./history.js";
 import * as options from "./settings.js";
+import * as trim from "./trim.js";
 
-const pages = { convert, compress, download, history: past, settings: options };
-let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0, smallVersion = "";
+const pages = { convert, compress, trim, download, history: past, settings: options };
+let now = "", filesVersion = 0, jobsVersion = 0, linksVersion = 0, appVersion = 0, smallVersion = "", trimVersion = "";
 
 export function go(name) {
   if (name === now) return;
+  pages[now]?.leave?.();
   now = name;
   for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
   for (const b of document.querySelectorAll("[data-go]")) {
@@ -22,13 +24,15 @@ export function go(name) {
 }
 
 async function refresh() {
-  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}&small=${smallVersion}`);
+  const news = await call("GET", `/api/state?files=${filesVersion}&jobs=${jobsVersion}&links=${linksVersion}&app=${appVersion}&small=${smallVersion}&trim=${trimVersion}`);
   filesVersion = news.filesVersion ?? filesVersion;
   jobsVersion = news.jobsVersion ?? jobsVersion;
   linksVersion = news.linksVersion ?? linksVersion;
   appVersion = news.appVersion ?? appVersion;
   smallVersion = news.smallVersion ?? smallVersion;
   if (news.small) compress.update(news.small);
+  trimVersion = news.trimVersion ?? trimVersion;
+  if (news.trim) trim.update(news.trim);
   if (news.app) newVersion(news.app);
   if (convert.update(news)) go("convert");   // files came from Explorer, a drop, or a finished download
   if (news.links) download.update(news.links);
@@ -67,8 +71,8 @@ onAct(refresh);
 options.onChange(() => { document.documentElement.dataset.theme = settings.theme; convert.draw(); download.draw(true); });
 call("GET", "/api/settings").then(setSettings).catch(complain).then(() => { go("convert"); follow(); });
 
-// Files go to Convert unless Compress is open. Links always go to Download.
-addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files") && now !== "compress") go("convert"); });
+// Files go to Convert unless another page that takes files is open. Links always go to Download.
+addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files") && !["compress", "trim"].includes(now)) go("convert"); });
 addEventListener("drop", (e) => {
   const link = e.dataTransfer?.files.length ? "" : e.dataTransfer?.getData("text/uri-list");
   if (link) { go("download"); download.find(link); }

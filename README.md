@@ -32,6 +32,13 @@ Each one is brought under that size, and you see what to expect before you start
 fit without losing anything; the rest lose some detail and say so. Files that already
 fit are left alone.
 
+## Trim
+
+Open **Trim**, drop in a video or recording, and drag the two handles to the part you
+want. Sound is cut anywhere without losing anything. A video kept as an exact copy can
+only start at certain points, so it may begin a moment early; choose **To the split
+second** to start exactly where you said, compressed again at high quality.
+
 ## Download from a link
 
 Paste a link to a video, post or playlist and pick video or sound only. It's saved

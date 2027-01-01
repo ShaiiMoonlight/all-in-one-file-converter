@@ -28,6 +28,9 @@ export async function call(method, url, body) {
   return data;
 }
 
+/** Where the page's own player finds a file. */
+export const playing = (id) => `/play/${KEY}/${id}`;
+
 let again = async () => {};
 export const onAct = (f) => { again = f; };
 export const act = (name, body = {}) => call("POST", `/api/${name}`, body).then(async (r) => { await again(); return r; }).catch((e) => { complain(e); return null; });

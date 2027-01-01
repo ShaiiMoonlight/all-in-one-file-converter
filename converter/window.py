@@ -19,10 +19,11 @@ from .app import create_app
 from .compress import Compress
 from .core import WINDOWS, ConversionError
 from .downloads import Downloads
-from .engines import compress
+from .engines import compress, trim
 from .jobs import Desk, Store
 from .launch import HOME, OnlyOne
 from .prefs import History, Settings
+from .trim import Trim
 from .update import Updates
 
 NAME = "File Converter"
@@ -65,7 +66,8 @@ def run(one: OnlyOne, paths: list[str]) -> None:
     settings = Settings(HOME)
     history = History(HOME, settings)
     store = Store(HOME / "work", settings=settings, history=history)
-    desk = Desk(convert=store, compress=Compress(HOME / "work-compress", 2, settings, history))
+    desk = Desk(convert=store, compress=Compress(HOME / "work-compress", 2, settings, history),
+                trim=Trim(HOME / "work-trim", 2, settings, history))
     downloads = Downloads(HOME, settings, history)
     updates = Updates(HOME)
     if settings["updates"] and updates.due():
@@ -169,6 +171,23 @@ def selftest(folder: Path) -> None:
             problems.append(f"{row['name']} smaller: {e}")
         tried.append(row)
         shutil.rmtree(room)
+    for f in list(store.files.values()):   # and keep the middle of each video and sound
+        try:
+            part = trim.look(f.path, f.format) if f.format else None
+        except ConversionError:
+            continue
+        for exact in (True, False) if part and part.video else (True,) if part else ():
+            room.mkdir()
+            row = {"name": f.origin.name, "target": "trimmed" if exact else "trimmed sharply"}
+            try:
+                out, kind, row["result"], row["message"] = trim.cut(f.path, f.format, part, part.seconds * 0.4, part.seconds * 0.8, exact, room)
+                row |= {"status": "done", "to": out.stat().st_size, "kind": kind, "pictures": len([p for p in trim.strip(f.path, part) if p])}
+            except Exception as e:
+                row |= {"status": "failed", "message": repr(e)}
+            if row["status"] == "failed" or row["result"] == "changed":
+                problems.append(f"{row['name']} {row['target']}: {row['message']}")
+            tried.append(row)
+            shutil.rmtree(room)
     report = {"refused": {f.origin.name: f.error for f in store.files.values() if f.error},
               "tried": tried, "problems": problems}
     (folder / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), "utf-8")

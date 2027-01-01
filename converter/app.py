@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import subprocess
 import webbrowser
@@ -12,12 +13,13 @@ from pathlib import Path
 import anyio
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .core import QUIET, WINDOWS, ConversionError, have
 from .downloads import Downloads
+from .engines import trim as cutting
 from .jobs import Desk, Store
 from .prefs import VERSION
 from .update import Updates
@@ -62,7 +64,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
     `close()` ends the program so that an update can replace it."""
     settings, history = downloads.settings, downloads.history
     desk = desk or Desk(convert=store)
-    small = desk.stores.get("compress")
+    small, trim = desk.stores.get("compress"), desk.stores.get("trim")
 
     async def state(request: Request):
         q, out = request.query_params, {}
@@ -75,6 +77,10 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
             with small.lock:
                 if q.get("small") != small.version:
                     out |= {"smallVersion": small.version, "small": small.view()}
+        if trim:
+            with trim.lock:
+                if q.get("trim") != trim.version:
+                    out |= {"trimVersion": trim.version, "trim": trim.view()}
         with downloads.lock:
             if q.get("links") != str(downloads.version):
                 out |= {"linksVersion": downloads.version, "links": [k.view() for k in downloads.links.values()]}
@@ -91,10 +97,28 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
             return JSONResponse(await anyio.to_thread.run_sync(history.view))
         if what == "about":
             return JSONResponse({"version": VERSION, "downloader": await anyio.to_thread.run_sync(downloads.sites.current)})
-        link = downloads.links.get(request.query_params.get("id", ""))
+        q = request.query_params
+        if what in ("strip", "frame") and trim:
+            try:
+                f = trim.find(q["id"])
+                return JSONResponse({"pictures": await anyio.to_thread.run_sync(
+                    lambda: trim.strip(f.id) if what == "strip" else [cutting.frame(f.path, float(q["at"]))])})
+            except (KeyError, ValueError, ConversionError):
+                return JSONResponse({"pictures": []})
+        link = downloads.links.get(q.get("id", ""))
         if what == "picture" and link:
             return JSONResponse({"picture": link.picture})
         return JSONResponse({"error": "Not found."}, 404)
+
+    async def play(request: Request):
+        """The file itself, for the player on the page. Players can't send a header, so the key is in the address."""
+        if not hmac.compare_digest(request.path_params["key"].encode(), key.encode()):
+            return Response(status_code=403)
+        try:
+            f = trim.find(request.path_params["id"])
+        except (KeyError, AttributeError):
+            return Response(status_code=404)
+        return FileResponse(f.path, media_type=mimetypes.guess_type(f.path.name)[0] or "application/octet-stream")
 
     async def helpers(request: Request):
         return JSONResponse([{k: h[k] for k in ("id", "name", "what")} for h in HELPERS if not have(h["tool"])])
@@ -184,6 +208,8 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         "page": lambda b: desk.turn(b["page"]),
         "limit": lambda b: small.set_limit(b["megabytes"]),
         "compress": lambda b: small.begin(),
+        "cut-point": lambda b: {"at": cutting.cut_point(trim.find(b["file"]).path, float(b["start"]))},
+        "trim": lambda b: trim.begin(b["file"], b["start"], b["end"], b["exact"]),
         "convert": lambda b: store.start([(i["file"], i["target"]) for i in b["items"]]),
         "remove": lambda b: desk.stores[b.get("page", "convert")].remove(b.get("ids")),
         "get": lambda b: webbrowser.open(next(h["url"] for h in HELPERS if h["id"] == b["id"])) and None,
@@ -202,5 +228,6 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         Route("/api/helpers", helpers),
         Route("/api/{what}", read),
         Route("/api/{name}", act, methods=["POST"]),
+        Route("/play/{key}/{id}", play),
         Mount("/static", StaticFiles(directory=STATIC)),
     ]), key)
