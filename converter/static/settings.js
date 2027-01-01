@@ -14,7 +14,7 @@ async function save(changes) {
 
 const row = (name, what, ...controls) => el("div", { className: "option" },
   el("div", {}, el("h3", {}, name), what ? el("p", {}, what) : null), el("div", { className: "controls" }, ...controls));
-const part = (name, ...rows) => el("section", { className: "group" }, el("h2", {}, name), ...rows);
+const part = (name, ...rows) => el("section", { className: "part" }, el("h2", {}, name), ...rows);
 
 function toggle(key, name, what) {
   return el("label", { className: "option" }, el("div", {}, el("h3", {}, name), el("p", {}, what)),
@@ -44,14 +44,17 @@ async function look() {
   looking = "Checking…";
   draw();
   const r = await act("app-check");
-  looking = r ? (r.found ? "A new version is ready. Use the button above Settings to install it." : "You have the newest version.") : "";
+  looking = r ? (r.found ? "A new version is ready. Use the green button at the top to install it." : "You have the newest version.") : "";
   draw();
 }
 
 function draw() {
   keepingFocus(() => $("options").replaceChildren(
     part("Appearance", row("Theme", "", segments("Theme", "theme", [["system", "Same as Windows"], ["light", "Light"], ["dark", "Dark"]],
-      settings.theme, (theme) => save({ theme })))),
+      settings.theme, (theme) => save({ theme }))),
+      row("Show files as", "Automatic uses a list once there are more than 24.", segments("Show files as", "view", [["auto", "Automatic"], ["pictures", "Pictures"], ["list", "List"]],
+        settings.view, (view) => save({ view }))),
+      toggle("glass", "Glass effects", "Turn this off if the window feels slow.")),
     part("Where files go",
       folder("convert_to", "Files you make", "In a “Converted” folder next to each original"),
       folder("download_to", "Downloads", settings.downloads_folder)),

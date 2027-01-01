@@ -184,6 +184,6 @@ def strip(path: Path, f: Facts, pieces: int = 12) -> list[str]:
     if f.video:
         return [frame(path, f.seconds * (n + 0.5) / pieces, 72) for n in range(pieces)]
     data = run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-filter_complex",
-                "[0:a:0]aformat=channel_layouts=mono,showwavespic=s=1200x112:colors=#8d9af2:scale=sqrt", "-frames:v", "1",
+                "[0:a:0]aformat=channel_layouts=mono,showwavespic=s=1200x112:colors=#8b8b93:scale=sqrt", "-frames:v", "1",
                 "-c:v", "png", "-f", "image2pipe", "-"], timeout=600)
     return [_inline(data, "png")]

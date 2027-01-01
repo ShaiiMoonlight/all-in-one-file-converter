@@ -1,5 +1,6 @@
 // Trim: one file open at a time, with a player and a timeline to cut by.
-import { $, ACTIVE, act, bytes, call, complain, count, el, playing, segments } from "./common.js";
+import { polish } from "./glass.js";
+import { $, ACTIVE, act, bytes, call, complain, count, cross, el, face, icon, playing, segments, thumb } from "./common.js";
 
 let files = [], open = "", editor = null;
 const marks = new Map();   // file id -> { start, end, exact }, kept while you look at another file
@@ -30,11 +31,12 @@ class Editor {
       ariaLabel: label, oninput: (e) => this.set(which, Number(e.target.value), true) });
     const typed = (which, label) => el("label", { className: "when" }, label, el("span", {},
       el("input", { type: "text", id: `trim-${which}-typed`, autocomplete: "off", onchange: (e) => this.typed(which, e.target) }),
-      el("button", { type: "button", className: "button second", id: `trim-${which}-here`, onclick: () => this.set(which, this.at) }, which === "start" ? "Start here" : "End here")));
+      el("button", { type: "button", className: "button second slim", id: `trim-${which}-here`, onclick: () => this.set(which, this.at) }, which === "start" ? "Start here" : "End here")));
     this.player = el(f.video ? "video" : "audio", { src: playing(f.id), preload: "auto", playsInline: true,
       onerror: () => this.still(), onloadedmetadata: () => { if (f.video && !this.player.videoWidth) this.still(); },
       ontimeupdate: () => this.follow(), onplay: () => this.label(), onpause: () => this.label() });
-    this.screen = f.video ? el("div", { className: "screen" }, this.player) : null;
+    this.screen = f.video ? el("div", { className: "screen" }, this.player) : el("div", { className: "screen sound" }, face("trim", f.id, "", true, 1600), this.player);
+    this.screen.prepend(f.video ? el("img", { src: thumb("trim", f.id), alt: "", className: "behind", onerror: (e) => e.target.remove() }) : "");
     this.pieces = el("div", { className: f.video ? "pieces" : "pieces sound", onclick: (e) => {
       const box = this.pieces.getBoundingClientRect();
       this.seek(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * f.seconds);
@@ -45,17 +47,19 @@ class Editor {
     this.line = el("div", { className: "now" });
     this.low = slider("start", "Start");
     this.high = slider("end", "End");
-    this.play = el("button", { type: "button", className: "button second", id: "trim-play", onclick: () => this.toggle() }, "Play");
+    this.play = el("button", { type: "button", className: "play", id: "trim-play", ariaLabel: "Play", title: "Play", onclick: () => this.toggle() }, icon("play"));
     this.time = el("span", { className: "clock" });
     this.note = el("p", { className: "note", role: "status" });
     this.how = el("div");
     this.go = el("button", { type: "button", className: "button solid", id: "trim-go", onclick: () => this.trim() }, "Save this part");
     this.length = el("span", { className: "length" });
     this.result = el("div", { className: "state-box trim-result" });
-    this.element = el("div", {}, this.screen, this.screen ? null : this.player,
-      el("div", { className: "timeline" }, this.pieces, this.before, this.after, this.kept, this.line, this.low, this.high),
-      el("div", { className: "trim-controls" }, this.play, this.time, typed("start", "Start"), typed("end", "End")),
-      el("div", { className: "trim-end" }, f.video ? this.how : null, this.note, el("div", { className: "save-part" }, this.length, this.go)), this.result);
+    this.element = el("div", { className: "stage", role: "group", ariaLabel: f.name }, this.screen,
+      el("div", { className: "lens panel" },
+        el("div", { className: "panel-row" }, this.play,
+          el("div", { className: "timeline" }, this.pieces, this.before, this.after, this.kept, this.line, this.low, this.high), this.go),
+        el("div", { className: "panel-row wraps" }, typed("start", "Start"), typed("end", "End"), f.video ? this.how : null,
+          el("div", { className: "facts" }, el("p", {}, this.time, ". ", this.length, "."), this.note, this.result))));
     call("GET", `/api/strip?id=${f.id}`).then(({ pictures }) => {
       this.pieces.replaceChildren(...pictures.filter(Boolean).map((src) => el("img", { src, alt: "" })));
     }).catch(() => {});
@@ -72,7 +76,7 @@ class Editor {
     this.player.removeAttribute("src");
     if (!this.f.video) return;
     this.picture = el("img", { alt: "" });
-    this.screen.replaceChildren(this.picture, el("p", {}, "This video can’t be played here, so you’ll see still pictures. Trimming works as usual."));
+    this.screen.replaceChildren(...this.screen.querySelectorAll(".behind"), this.picture, el("p", {}, "This video can’t be played here, so you’ll see still pictures. Trimming works as usual."));
     this.look();
   }
 
@@ -107,7 +111,10 @@ class Editor {
     requestAnimationFrame(step);
   }
 
-  label() { this.play.textContent = this.player.paused ? "Play" : "Pause"; }
+  label() {
+    this.play.ariaLabel = this.play.title = this.player.paused ? "Play" : "Pause";
+    this.play.replaceChildren(icon(this.player.paused ? "play" : "pause"));
+  }
 
   typed(which, input) {
     const t = parse(input.value);
@@ -182,6 +189,7 @@ class Editor {
     this.f.job = job;
     const same = job && Math.abs(job.cut[0] - this.m.start) < 0.01 && Math.abs(job.cut[1] - this.m.end) < 0.01 && (!this.f.video || job.cut[2] === this.m.exact);
     this.result.replaceChildren(...(job && (same || ACTIVE.has(job.status)) ? outcome(this.f, "open") : []));
+    this.note.hidden = this.result.childElementCount > 0;
     this.show();
   }
 
@@ -221,30 +229,30 @@ function turnTo(id) {
   draw();
 }
 
+/** Every file in a strip along the top, so it's one press to work on another. */
 function draw() {
   const ready = files.filter((f) => f.ready), good = ready.filter((f) => !f.error), reading = files.length - ready.length;
-  $("drop-trim").classList.toggle("small", files.length > 0);
-  $("title-trim").textContent = files.length ? "Drop more files" : "Drop a video or sound to trim";
-  $("trim-help").hidden = files.length > 0;
-  $("trim-reading").hidden = !reading;
-  $("trim-reading").textContent = `Reading ${count(reading)}…`;
+  $("drop-trim").hidden = files.length > 0;
+  $("trim-files").hidden = !files.length;
+  $("trim-reading").textContent = reading ? `Reading ${count(reading)}…` : "";
   if (!good.some((f) => f.id === open)) { editor?.close(); editor = null; open = good[0]?.id || ""; }
-  const focus = document.activeElement?.id, holder = $("trim-files"), had = new Map([...holder.children].map((c) => [c.dataset.file, c]));
-  for (const f of ready) {
-    const isOpen = f.id === open;
-    if (isOpen && editor) { editor.state(f.job); editor.f.job = f.job; }
-    const sign = JSON.stringify(isOpen ? [f.id, true] : f), old = had.get(f.id);
+  const current = good.find((f) => f.id === open), stage = $("trim-stage");
+  if (!current) stage.replaceChildren();
+  else if (!editor) { editor = new Editor(current); stage.replaceChildren(editor.element); polish(); }
+  else { editor.state(current.job); }
+  const focus = document.activeElement?.closest("[id]")?.id, holder = $("trim-files"), had = new Map([...holder.children].map((c) => [c.dataset.file, c]));
+  for (const f of files) {
+    const isOpen = f.id === open, sign = JSON.stringify([f, isOpen]), old = had.get(f.id);
     had.delete(f.id);
     if (old?.dataset.sign === sign) continue;
-    if (isOpen && !editor) editor = new Editor(f);
-    const card = el("section", { className: "group", ariaLabel: f.name },
-      el("div", { className: "trim-row" },
-        el("span", { className: "name", title: f.name }, f.name, el("small", {}, f.error ? bytes(f.size) : `${clock(f.seconds)}, ${bytes(f.size)}`)),
-        isOpen || f.error ? el("span") : el("button", { type: "button", className: "button second", id: `trim-open-${f.id}`, ariaLabel: `Trim ${f.name}`, onclick: () => turnTo(f.id) }, "Trim"),
-        el("button", { type: "button", className: "drop-file", id: `trim-drop-${f.id}`, title: "Remove", ariaLabel: `Remove ${f.name}`,
-          onclick: () => { if (isOpen) { editor?.close(); } marks.delete(f.id); act("remove", { page: "trim", ids: [f.id] }); } }, "×"),
-        f.error ? el("p", { className: "near" }, f.error) : isOpen ? null : el("div", { className: "state-box" }, ...outcome(f, "row"))),
-      isOpen ? editor.element : null);
+    const says = !f.ready ? ["", "Reading…"] : f.error ? ["near", f.error] : brief(f);
+    const words = el("span", { className: "words" }, el("span", { className: "name" }, f.name), el("small", { className: says[0] }, says[1]));
+    const card = el("div", { className: `glass reel-file${isOpen ? " on" : ""}`, title: f.name },
+      f.ready && !f.error ? el("button", { type: "button", className: "reel-open", id: `trim-open-${f.id}`, ariaLabel: `Trim ${f.name}`, ariaPressed: String(isOpen), onclick: () => turnTo(f.id) },
+        face("trim", f.id, ""), words) : el("div", { className: "reel-open" }, words),
+      cross({ id: `trim-drop-${f.id}`, ariaLabel: `Remove ${f.name}`,
+        onclick: () => { if (isOpen) { editor?.close(); } marks.delete(f.id); act("remove", { page: "trim", ids: [f.id] }); } }));
+    if (old) card.querySelector(".face")?.replaceWith(old.querySelector(".face") || card.querySelector(".face"));
     card.dataset.file = f.id;
     card.dataset.sign = sign;
     old ? old.replaceWith(card) : holder.append(card);
@@ -252,6 +260,15 @@ function draw() {
   for (const c of had.values()) c.remove();
   if (focus && document.activeElement?.id !== focus) $(focus)?.focus({ preventScroll: true });
   $("count-trim").textContent = files.filter((f) => f.job && ACTIVE.has(f.job.status)).length || "";
+}
+
+function brief(f) {
+  const job = f.job;
+  if (job?.status === "waiting") return ["", "Waiting"];
+  if (job?.status === "working") return ["", `Trimming${job.share ? `, ${Math.floor(job.share * 100)}%` : "…"}`];
+  if (job?.status === "failed") return ["near", "Didn’t work"];
+  if (job?.status === "done") return job.result === "lossless" ? ["exact", "= Saved"] : ["near", "≈ Saved"];
+  return ["", `${clock(f.seconds)}, ${bytes(f.size)}`];
 }
 
 export function update(news) {

@@ -17,6 +17,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from . import thumbs
 from .core import QUIET, WINDOWS, ConversionError, have
 from .downloads import Downloads
 from .engines import pdf as papers
@@ -64,6 +65,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
     """`pick(folder)` shows a file dialog; `on_open()` brings the window forward;
     `close()` ends the program so that an update can replace it."""
     settings, history = downloads.settings, downloads.history
+    drawers = anyio.CapacityLimiter(3)   # drawing pictures mustn't hold up everything else
     desk = desk or Desk(convert=store)
     small, trim, pdf = (desk.stores.get(name) for name in ("compress", "trim", "pdf"))
 
@@ -117,6 +119,22 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         except (KeyError, AttributeError):
             return Response(status_code=404)
         return FileResponse(f.path, media_type=mimetypes.guess_type(f.path.name)[0] or "application/octet-stream")
+
+    async def thumb(request: Request):
+        """A small picture of a file."""
+        p = request.path_params
+        if not hmac.compare_digest(p["key"].encode(), key.encode()):
+            return Response(status_code=403)
+        try:
+            side = min(thumbs.SIDES, key=lambda s: abs(s - p["side"]))
+            data = await anyio.to_thread.run_sync(desk.stores[p["page"]].thumb, p["id"], side, limiter=drawers)
+        except (KeyError, AttributeError):
+            return Response(status_code=404)
+        except Exception:   # the file can still be converted
+            log.info("could not draw a file", exc_info=True)
+            return Response(status_code=404)
+        return Response(data, media_type="image/png" if data[:4] == b"\x89PNG" else "image/jpeg",
+                        headers={"Cache-Control": "private, max-age=86400"})
 
     async def paper(request: Request):
         """A picture of one page of a PDF. Pictures can't send a header either."""
@@ -231,7 +249,8 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
 
     async def index(request: Request):
         # The window library runs its own scripts, such as the one for dropped files, through eval.
-        page = (STATIC / "index.html").read_text("utf-8").replace("{theme}", settings["theme"])
+        page = (STATIC / "index.html").read_text("utf-8").replace("{theme}", settings["theme"]) \
+            .replace("{glass}", "on" if settings["glass"] else "off")
         return HTMLResponse(page, headers={
             "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-eval'; img-src 'self' data:; frame-ancestors 'none'",
             "Cache-Control": "no-store"})
@@ -243,6 +262,7 @@ def create_app(store: Store, downloads: Downloads, key: str, pick=None, on_open=
         Route("/api/{what}", read),
         Route("/api/{name}", act, methods=["POST"]),
         Route("/play/{key}/{id}", play),
+        Route("/thumb/{key}/{page}/{id}/{side:int}", thumb),
         Route("/paper/{key}/{id}/{n:int}/{side:int}", paper),
         Mount("/static", StaticFiles(directory=STATIC)),
     ]), key)

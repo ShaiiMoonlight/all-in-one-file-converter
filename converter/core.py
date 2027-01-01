@@ -38,6 +38,8 @@ cancel_event: contextvars.ContextVar[threading.Event | None] = contextvars.Conte
     "cancel_event", default=None
 )
 
+# Also set while a job runs: call it with how far along it is, from 0 to 1.
+on_progress: contextvars.ContextVar = contextvars.ContextVar("on_progress", default=None)
 
 WINDOWS = os.name == "nt"
 # Everything the installer brings along sits next to the program.

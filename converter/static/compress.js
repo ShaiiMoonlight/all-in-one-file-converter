@@ -1,5 +1,5 @@
 // Compress: one size for everything on the list.
-import { $, ACTIVE, act, bytes, complain, count, el, keepingFocus } from "./common.js";
+import { $, ACTIVE, act, bytes, complain, count, cross, el, face, keepingFocus } from "./common.js";
 
 const SIZES = [5, 10, 20, 50, 100];
 let files = [], limit = 0, own = false;
@@ -17,8 +17,8 @@ function typed(e) {
 
 function drawLimit() {
   const custom = own || !SIZES.includes(limit);
-  keepingFocus(() => $("limit").replaceChildren(el("section", { className: "group", ariaLabelledby: "limit-title" },
-    el("h2", { id: "limit-title", className: "small-title" }, "Keep each file under"),
+  keepingFocus(() => $("limit").replaceChildren(el("section", { className: "limit", ariaLabelledby: "limit-title" },
+    el("h2", { id: "limit-title", className: "title" }, "Keep each file under"),
     el("div", { className: "choices sizes" },
       ...SIZES.map((n) => el("button", { type: "button", className: "chip size", id: `limit-${n}`, ariaPressed: String(!custom && n === limit),
         onclick: () => { own = false; drawLimit(); setLimit(n); } }, `${n} MB`)),
@@ -42,28 +42,28 @@ function row(f) {
       el("button", { type: "button", className: "link", id: `small-show-${f.id}`, onclick: () => act("show", { page: "compress", job: job.id }) }, "Show in folder"));
   } else if (job?.current && job.status === "failed") parts.push(el("p", { className: "near" }, job.message));
   else parts.push(el("p", { className: f.state === "tight" ? "near" : "" }, f.text));
-  return el("li", {},
+  return el("li", {}, face("compress", f.id, f.label, !f.error),
     el("span", { className: "name", title: f.name }, f.name, el("small", {}, bytes(f.size))),
-    el("button", { type: "button", className: "drop-file", id: `small-drop-${f.id}`, title: busy ? "Stop and remove" : "Remove",
-      ariaLabel: `${busy ? "Stop and remove" : "Remove"} ${f.name}`, onclick: () => act("remove", { page: "compress", ids: [f.id] }) }, "×"),
+    cross({ id: `small-drop-${f.id}`, title: busy ? "Stop and remove" : "Remove",
+      ariaLabel: `${busy ? "Stop and remove" : "Remove"} ${f.name}`, onclick: () => act("remove", { page: "compress", ids: [f.id] }) }),
     el("div", { className: "state-box" }, ...parts));
 }
 
 function draw() {
   const ready = files.filter((f) => f.ready);
-  $("drop-compress").classList.toggle("small", files.length > 0);
-  $("title-compress").textContent = files.length ? "Drop more files" : "Drop files to make smaller";
-  $("small-help").hidden = files.length > 0;
+  $("drop-compress").hidden = files.length > 0;
+  $("limit").hidden = !files.length;
   keepingFocus(() => {
     let list = $("small-files").querySelector("ul");
     if (!ready.length) { $("small-files").replaceChildren(); drawn.clear(); return; }
-    if (!list) $("small-files").replaceChildren(el("section", { className: "group", ariaLabel: "Files to compress" }, list = el("ul", { className: "small-list" })));
+    if (!list) $("small-files").replaceChildren(list = el("ul", { className: "rows", ariaLabel: "Files to compress" }));
     const keep = new Set(ready.map((f) => f.id));
     for (const [id, d] of drawn) if (!keep.has(id)) { d.element.remove(); drawn.delete(id); }
     for (const f of ready) {
       const signature = JSON.stringify(f), d = drawn.get(f.id);
       if (d?.signature === signature) continue;
       const element = row(f);
+      if (d) element.querySelector(".face").replaceWith(d.element.querySelector(".face"));   // the picture needn't load again
       d ? d.element.replaceWith(element) : list.append(element);
       drawn.set(f.id, { signature, element });
     }

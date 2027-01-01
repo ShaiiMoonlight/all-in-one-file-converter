@@ -30,7 +30,7 @@ export async function open() {
   }
   $("forget").hidden = !items.length;
   $("past").replaceChildren(...items.length ? [...days].map(([name, list]) =>
-    el("section", { className: "group" }, el("h2", {}, name), el("ul", { className: "past" }, ...list.map(row))))
+    el("section", { className: "part" }, el("h2", {}, name), el("ul", { className: "past" }, ...list.map(row))))
     : [el("p", { className: "empty" }, settings.history ? "Everything you make or download will be listed here."
       : "History is turned off in Settings.")]);
 }

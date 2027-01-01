@@ -1,5 +1,5 @@
 // PDF: every page of every file, in the order it will be saved.
-import { $, ACTIVE, act, bytes, complain, count, el, paper, segments } from "./common.js";
+import { $, ACTIVE, act, bytes, complain, count, cross, el, paper, segments } from "./common.js";
 
 const SHARP = {
   exact: ["Keep pictures exact", "= Every page stays exactly as it is."],
@@ -207,11 +207,10 @@ function drawPages() {
 
 function drawFiles() {
   const ready = files.filter((f) => f.ready);
-  $("pdf-files").replaceChildren(...ready.length ? [el("section", { className: "group", ariaLabel: "Files" },
+  $("pdf-files").replaceChildren(...ready.length ? [el("section", { className: "paper-head", ariaLabel: "Files" },
     el("ul", { className: "paper-files" }, ...ready.map((f) => el("li", {},
       el("span", { className: "name", title: f.name }, f.name, el("small", {}, f.pages ? `${count(f.pages, "page")}, ${bytes(f.size)}` : bytes(f.size))),
-      el("button", { type: "button", className: "drop-file", id: `pdf-drop-${f.id}`, title: "Remove", ariaLabel: `Remove ${f.name}`,
-        onclick: () => act("remove", { page: "pdf", ids: [f.id] }) }, "×"),
+      cross({ id: `pdf-drop-${f.id}`, ariaLabel: `Remove ${f.name}`, onclick: () => act("remove", { page: "pdf", ids: [f.id] }) }),
       f.error ? el("p", { className: "near" }, f.error)
         : f.signed ? el("p", { className: "near" }, "This PDF is signed. The signature only counts in your original, not in a new PDF.") : null))),
     ready.some((f) => f.pages) ? el("div", { className: "sharp" },
@@ -238,10 +237,8 @@ function drawBar() {
 }
 
 function draw() {
-  const focus = document.activeElement?.id;
-  $("drop-pdf").classList.toggle("small", files.length > 0);
-  $("title-pdf").textContent = files.length ? "Drop more PDFs to join them" : "Drop PDFs to join, split or shrink";
-  $("pdf-help").hidden = files.length > 0;
+  const focus = document.activeElement?.closest("[id]")?.id;
+  $("drop-pdf").hidden = files.length > 0;
   drawFiles();
   drawPages();
   drawTools();

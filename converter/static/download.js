@@ -1,5 +1,5 @@
 // Download: paste a link, pick what to keep.
-import { $, ACTIVE, act, call, clock, complain, count, dropdown, el, keepingFocus, segments, settings } from "./common.js";
+import { $, ACTIVE, act, call, clock, complain, count, cross, dropdown, el, keepingFocus, segments, settings } from "./common.js";
 
 const VIDEO = [["mp4", "MP4"], ["mkv", "MKV"], ["webm", "WebM"], ["mov", "MOV"]];
 const SOUND = [["original", "Original"], ["mp3", "MP3"], ["m4a", "M4A"], ["wav", "WAV"], ["flac", "FLAC"]];
@@ -65,18 +65,17 @@ export function draw(all = false) {
   }));
   for (const [id, card] of drawn) if (!keep.has(id)) { card.element.remove(); drawn.delete(id); }
   $("paste").classList.toggle("small", links.length > 0);
-  $("title-download").textContent = links.length ? "Paste another link" : "Paste a link to download";
+  $("link").placeholder = links.length ? "Paste another link" : "https://";
   $("links-help").hidden = links.length > 0;
   $("links-foot").hidden = !links.some((l) => l.status === "failed" || (l.items.length && l.items.every((i) => i.status === "done")));
   $("count-download").textContent = links.flatMap((l) => l.items).filter((i) => ACTIVE.has(i.status)).length || "";
 }
 
-const close = (link) => el("button", { type: "button", className: "drop-file", title: "Remove",
-  ariaLabel: `Remove ${link.title || link.url}`, onclick: () => act("drop-link", { ids: [link.id] }) }, "×");
+const close = (link) => cross({ ariaLabel: `Remove ${link.title || link.url}`, onclick: () => act("drop-link", { ids: [link.id] }) });
 
 function pending(link) {
   const failed = link.status === "failed";
-  return el("article", { className: "group clip " + (failed ? "" : "looking") },
+  return el("article", { className: "clip " + (failed ? "" : "looking") },
     el("div", { className: "picture", ariaHidden: "true" }),
     el("div", { className: "clip-text" },
       el("h2", {}, failed ? "Couldn’t get this one" : "Looking for the video…"),
@@ -115,7 +114,7 @@ function ready(link) {
   const kinds = link.soundOnly ? [["sound", "Sound"]] : [["video", "Video"], ["sound", "Sound only"]];
   const about = [link.site, link.by !== link.site && link.by, many ? count(link.items.length, "video") : clock(link.items[0]?.seconds)].filter(Boolean);
   const start = () => { complain(null); act("download", { link: link.id, items: todo, kind: w.kind, format: fmt, quality: Number(quality) }); };
-  return el("article", { className: "group clip", ariaLabel: link.title },
+  return el("article", { className: "clip", ariaLabel: link.title },
     picture(link),
     el("div", { className: "clip-text" },
       el("h2", { title: link.title }, link.title),

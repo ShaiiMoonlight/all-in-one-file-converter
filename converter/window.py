@@ -122,7 +122,7 @@ def run(one: OnlyOne, paths: list[str]) -> None:
 
     server, port = serve(create_app(store, downloads, key, pick, forward, updates, lambda: window.destroy(), desk))
     window = webview.create_window(NAME, f"http://127.0.0.1:{port}/#{key}", width=1180, height=820,
-                                   min_size=(420, 480), background_color="#2438c9")
+                                   min_size=(420, 480), background_color="#0a0a0b")
     window.events.loaded += loaded
     window.events.closing += closing
     window.events.minimized += minimised.set
@@ -154,6 +154,14 @@ def selftest(folder: Path) -> None:
                 tried.append(row)
                 if j.status != "done" or j.result == "changed":
                     problems.append(f"{row['name']} to {j.target}: {j.message}")
+    for f in list(store.files.values()):   # and draw each one that has a picture
+        if f.pictured():
+            try:
+                row = {"name": f.origin.name, "target": "picture", "status": "done", "to": len(store.thumb(f.id, 640))}
+            except Exception as e:
+                row = {"name": f.origin.name, "target": "picture", "status": "failed", "message": repr(e)}
+                problems.append(f"{f.origin.name} picture: {e!r}")
+            tried.append(row)
     room = HOME / "work" / "small"
     for f in list(store.files.values()):   # and make each one a third smaller
         try:

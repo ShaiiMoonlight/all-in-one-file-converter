@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from ..core import ConversionError, Target, have, run
+from ..core import ConversionError, Target, have, on_progress, run
 from ..formats import FORMATS
 
 AUDIO = tuple(f for f, v in FORMATS.items() if v.family == "audio")
@@ -77,15 +77,20 @@ class Media:
     subs: list[dict] = field(default_factory=list)
     cover: bool = False
     data: bool = False
+    seconds: float = 0
 
 
 def probe(path: Path) -> Media:
     try:
-        raw = run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", path], timeout=120)
+        raw = run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path], timeout=120)
     except ConversionError as e:
         raise ConversionError("This audio or video file is damaged or incomplete.") from e
-    m = Media()
-    for s in json.loads(raw).get("streams", []):
+    facts, m = json.loads(raw), Media()
+    try:
+        m.seconds = float(facts["format"]["duration"])
+    except (KeyError, ValueError):
+        pass   # some files don't say
+    for s in facts.get("streams", []):
         kind = s.get("codec_type")
         if kind == "video" and s.get("disposition", {}).get("attached_pic"):
             m.cover = True
@@ -238,7 +243,26 @@ def targets(path: Path, fmt: str) -> list[Target]:
     return out
 
 
+def _ffmpeg(outdir: Path, seconds: float, cmd: list) -> None:
+    """Run FFmpeg, and pass on how far along it is to whoever wants to know."""
+    tell = on_progress.get()
+    if not tell or not seconds:
+        run(cmd)
+        return
+    log = outdir / "progress.txt"
+
+    def tick():
+        try:
+            times = [line for line in log.read_text("ascii", "replace").splitlines() if line.startswith("out_time_us=")]
+            tell(min(1, max(0, int(times[-1][12:]) / 1e6 / seconds)))
+        except (OSError, ValueError, IndexError):
+            pass   # nothing written yet
+    run([cmd[0], "-progress", log.name, *cmd[1:]], cwd=outdir, tick=tick)
+    log.unlink(missing_ok=True)
+
+
 def convert(src: Path, fmt: str, target: str, outdir: Path) -> list[Path]:
+    src, outdir = src.resolve(), outdir.resolve()
     m = probe(src)
     plan = _plan(m, fmt, target)
     if plan is None:
@@ -248,14 +272,14 @@ def convert(src: Path, fmt: str, target: str, outdir: Path) -> list[Path]:
     # Discs and old AVIs leave out some timestamps, which other containers need.
     base = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-fflags", "+genpts", "-i", src]
     if target == "gif":
-        run([*base, "-an", "-filter_complex",
+        _ffmpeg(outdir, m.seconds, [*base, "-an", "-filter_complex",
              "fps=15,scale='min(720,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse",
              out])
         return [out]
     if not m.video:
         options = ["-map", "0:a:0", *options]
     muxer = ["-f", MUXER[target]] if target in MUXER else []
-    run([*base, *options, "-map_metadata", "0", *muxer, out])
+    _ffmpeg(outdir, m.seconds, [*base, *options, "-map_metadata", "0", *muxer, out])
     return [out]
 
 

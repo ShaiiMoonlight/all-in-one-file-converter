@@ -34,6 +34,31 @@ export const playing = (id) => `/play/${KEY}/${id}`;
 /** A picture of one page of a PDF, counting from 0. */
 export const paper = (id, n, side) => `/paper/${KEY}/${id}/${n}/${side}`;
 
+/** A small picture of a file on one of the pages. */
+export const thumb = (page, id, side = 640) => `/thumb/${KEY}/${page}/${id}/${side}`;
+
+/** A file's picture, or its type in letters when it has none to show. */
+export function face(page, id, label, pictured = true, side = 640) {
+  const box = el("div", { className: "face", ariaHidden: "true" });
+  const letters = () => box.replaceChildren(el("span", { className: `letters${label?.length > 6 ? " long" : ""}` }, label || "?"));
+  if (!pictured) { letters(); return box; }
+  box.append(el("img", { src: thumb(page, id, side), alt: "", loading: "lazy", decoding: "async", draggable: false, onerror: letters }));
+  return box;
+}
+
+const PATHS = { down: "m7 10 5 5 5-5", close: "M7 7l10 10M17 7 7 17", done: "M6 12.5l4 4 8-9", grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  rows: "M4 6h16M4 12h16M4 18h16", play: "M8 5.5v13l11-6.5z", pause: "M8 5.5v13M16 5.5v13" };
+export function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", PATHS[name]);
+  svg.append(path);
+  return svg;
+}
+
+export const cross = (props) => el("button", { type: "button", className: "drop-file", title: "Remove", ...props }, icon("close"));
+
 let again = async () => {};
 export const onAct = (f) => { again = f; };
 export const act = (name, body = {}) => call("POST", `/api/${name}`, body).then(async (r) => { await again(); return r; }).catch((e) => { complain(e); return null; });
@@ -74,7 +99,7 @@ export function dropdown(label, id, options, value, onpick) {
 
 /** Rebuilding a page loses the keyboard's place, so put it back. */
 export function keepingFocus(work) {
-  const id = document.activeElement?.id;
+  const id = document.activeElement?.closest("[id]")?.id;
   work();
   if (id && document.activeElement?.id !== id) $(id)?.focus({ preventScroll: true });
 }

@@ -14,8 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import engines
-from .core import Cancelled, ConversionError, cancel_event
+from . import engines, thumbs
+from .core import Cancelled, ConversionError, cancel_event, on_progress
 from .detect import detect
 from .formats import FORMATS, stem
 
@@ -38,11 +38,14 @@ class File:
     error: str = ""
     facts: object = None      # what Compress needs to know
 
+    def pictured(self) -> bool:
+        return self.ready and thumbs.has(self.format)
+
     def view(self) -> dict:
         f = FORMATS.get(self.format or "")
         return {
             "id": self.id, "name": self.origin.name, "size": self.size, "error": self.error, "ready": self.ready,
-            "format": self.format, "label": f.label if f else "", "family": f.family if f else "",
+            "format": self.format, "picture": self.pictured(), "label": f.label if f else "", "family": f.family if f else "",
             "targets": [{"id": t.id, "label": FORMATS[t.id].label, "lossless": t.lossless,
                          "note": t.note} for t, _ in self.targets.values()],
         }
@@ -68,7 +71,8 @@ class Job:
 
     def view(self) -> dict:
         return {"id": self.id, "file": self.file.id, "target": self.target, "status": self.status,
-                "result": self.result, "message": self.message, "name": self.saved.name if self.saved else ""}
+                "result": self.result, "message": self.message, "name": self.saved.name if self.saved else "",
+                "share": round(self.share, 2)}
 
 
 def expand(paths) -> list[Path]:
@@ -222,6 +226,20 @@ class Store:
             if f.ready and f.id not in working:
                 self._tidy(f)  # otherwise whoever is using it tidies up
 
+    def thumb(self, fid: str, side: int) -> bytes:
+        """A small picture of a file, kept until the file is taken off the list."""
+        f = self.files[fid]
+        kept = f.folder / f"thumb-{side}"
+        try:
+            return kept.read_bytes()
+        except FileNotFoundError:
+            data = thumbs.picture(f.path, f.format, side)
+        try:
+            kept.write_bytes(data)
+        except OSError:
+            pass   # the file was just removed, or the disk is full
+        return data
+
     # jobs
 
     def start(self, items: list[tuple[str, str]]) -> None:
@@ -277,7 +295,18 @@ class Store:
     def _convert(self, job: Job) -> None:
         f = job.file
         target, engine = f.targets[job.target]
-        outs = engine.convert(f.path, f.format, target.id, job.folder)
+
+        def tell(share: float) -> None:
+            if share - job.share >= 0.01:
+                job.share = share
+                self._jobs_changed()
+        token = on_progress.set(tell)
+        try:
+            outs = engine.convert(f.path, f.format, target.id, job.folder)
+        finally:
+            on_progress.reset(token)
+        if job.share:
+            tell(1)   # what's left is checking the result
         if not outs or not all(o.is_file() and o.stat().st_size for o in outs):
             raise ConversionError("The conversion produced an empty file.")
         if target.lossless:

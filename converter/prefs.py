@@ -61,6 +61,8 @@ def _prefer(value) -> bool:
 # name -> (what it starts as, what it may be)
 SETTINGS = {
     "theme": ("system", ("system", "light", "dark").__contains__),
+    "glass": (True, lambda v: isinstance(v, bool)),
+    "view": ("auto", ("auto", "pictures", "list").__contains__),
     "convert_to": ("", _folder),             # empty: a "Converted" folder beside each original
     "download_to": ("", _folder),            # empty: the Downloads folder
     "prefer": ({}, _prefer),                 # family -> format to pick first, when it is exact
