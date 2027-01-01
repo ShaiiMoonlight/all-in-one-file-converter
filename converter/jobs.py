@@ -39,7 +39,7 @@ class File:
     facts: object = None      # what Compress needs to know
 
     def pictured(self) -> bool:
-        return self.ready and thumbs.has(self.format)
+        return self.ready and not self.error and thumbs.has(self.format)
 
     def view(self) -> dict:
         f = FORMATS.get(self.format or "")
